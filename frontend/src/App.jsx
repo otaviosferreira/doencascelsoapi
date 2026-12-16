@@ -22,6 +22,8 @@ export default function App() {
   const [municipalities, setMunicipalities] = useState([])
   const [summary, setSummary] = useState(null)
   const [comparison, setComparison] = useState({ a: 'BA', b: 'SP' })
+  const [comparisonType, setComparisonType] = useState('state')
+  const [comparisonMunicipalities, setComparisonMunicipalities] = useState({ a: '', b: '' })
   const [compareData, setCompareData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('Aguardando conexão com a fonte oficial de dados.')
@@ -36,6 +38,14 @@ export default function App() {
       .then(r => r.json()).then(d => setMunicipalities(d.data || []))
       .catch(() => setMunicipalities([]))
   }, [state])
+
+  useEffect(() => {
+    if (municipalities.length < 2) return
+    setComparisonMunicipalities(current => ({
+      a: municipalities.some(item => item.id === current.a) ? current.a : municipalities[0].id,
+      b: municipalities.some(item => item.id === current.b) ? current.b : municipalities[1].id
+    }))
+  }, [municipalities])
 
   async function loadData() {
     setLoading(true)
@@ -54,7 +64,7 @@ export default function App() {
 
   async function compare() {
     try {
-      const params = new URLSearchParams({ a: comparison.a, b: comparison.b, disease, year })
+      const params = new URLSearchParams({ type: comparisonType, a: comparisonType === 'state' ? comparison.a : comparisonMunicipalities.a, b: comparisonType === 'state' ? comparison.b : comparisonMunicipalities.b, disease, year })
       const response = await fetch(API + '/compare?' + params)
       setCompareData(await response.json())
     } catch { setCompareData({ status: 'unavailable', message: 'Não foi possível consultar a comparação.' }) }
@@ -99,7 +109,41 @@ export default function App() {
         <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">Aguardando integração validada</span></div>
           {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Os gráficos serão preenchidos após a validação do mapeamento dos campos oficiais.</p></div>}
         </section>
-      </> : <section className="content-card compare-card"><div className="card-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Compare estados</h2><p>Selecione dois estados para consultar os mesmos indicadores lado a lado.</p></div></div><div className="compare-controls"><label>Primeiro estado<select value={comparison.a} onChange={e=>setComparison({...comparison,a:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><div className="versus">VS</div><label>Segundo estado<select value={comparison.b} onChange={e=>setComparison({...comparison,b:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><button className="primary-button" onClick={compare}>Comparar</button></div>{compareData && <pre className="result-json">{JSON.stringify(compareData,null,2)}</pre>}</section>}
+      </> : <section className="content-card compare-card">
+        <div className="card-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Compare territórios</h2><p>Compare os indicadores do mesmo agravo e período em dois territórios.</p></div></div>
+        <div className="compare-type-switch">
+          <button className={comparisonType === 'state' ? 'selected' : ''} onClick={() => {setComparisonType('state');setCompareData(null)}}>Estados</button>
+          <button className={comparisonType === 'municipality' ? 'selected' : ''} onClick={() => {setComparisonType('municipality');setCompareData(null)}}>Municípios</button>
+        </div>
+        {comparisonType === 'state' ? <div className="compare-controls">
+          <label>Primeiro estado<select value={comparison.a} onChange={e=>setComparison({...comparison,a:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label>
+          <div className="versus">VS</div>
+          <label>Segundo estado<select value={comparison.b} onChange={e=>setComparison({...comparison,b:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label>
+          <button className="primary-button" onClick={compare}>Comparar</button>
+        </div> : <div>
+          <p className="compare-scope">Municípios do estado selecionado no filtro principal: <b>{stateName}</b>.</p>
+          <div className="compare-controls">
+            <label>Primeiro município<select value={comparisonMunicipalities.a} onChange={e=>setComparisonMunicipalities({...comparisonMunicipalities,a:e.target.value})}>{municipalities.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label>
+            <div className="versus">VS</div>
+            <label>Segundo município<select value={comparisonMunicipalities.b} onChange={e=>setComparisonMunicipalities({...comparisonMunicipalities,b:e.target.value})}>{municipalities.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label>
+            <button className="primary-button" onClick={compare} disabled={!comparisonMunicipalities.a || !comparisonMunicipalities.b}>Comparar</button>
+          </div>
+        </div>}
+        {compareData?.status === 'ok' && <div className="compare-results">
+          {compareData.data.map((item,index) => {
+            const label = compareData.type === 'state' ? states.find(s=>s[0]===item.territory)?.[1] || item.territory : municipalities.find(m=>m.id===item.territory)?.name || item.territory
+            return <article className="compare-result" key={item.territory}>
+              <span>{label}</span>
+              <strong>{item.totals.cases.toLocaleString('pt-BR')}</strong>
+              <small>casos prováveis</small>
+              <div><b>{item.totals.deaths.toLocaleString('pt-BR')}</b> óbitos pelo agravo</div>
+              <div><b>{item.totals.deathsUnderInvestigation.toLocaleString('pt-BR')}</b> em investigação</div>
+            </article>
+          })}
+          <p className="compare-difference">Diferença de casos: <b>{Math.abs(compareData.data[0].totals.cases - compareData.data[1].totals.cases).toLocaleString('pt-BR')}</b></p>
+        </div>}
+        {compareData && compareData.status !== 'ok' && <div className="compare-message">{compareData.message || 'Não foi possível concluir a comparação.'}</div>}
+      </section>}
       <footer className="status-footer"><span className="status-dot"/>{message}<span className="footer-right">Saúde em Dados · Brasil</span></footer>
     </main>
   </div>
