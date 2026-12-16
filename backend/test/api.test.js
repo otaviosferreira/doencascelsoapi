@@ -134,7 +134,7 @@ test('carrega o mapa oficial das unidades federativas do Brasil', { timeout: 300
   assert.ok(body.data.features.length >= 27)
 })
 
-test('diagnostica os endereços oficiais alternativos do DEMAS', { timeout: 30000 }, async () => {
+test('diagnostica os endereços oficiais alternativos do DEMAS', { timeout: 45000 }, async () => {
   const urls = [
     'https://apidadosabertos.saude.gov.br/v1/',
     'https://apidadosabertos.saude.gov.br/v1/static/swagger.json',
@@ -145,7 +145,7 @@ test('diagnostica os endereços oficiais alternativos do DEMAS', { timeout: 3000
   const results = []
   for (const url of urls) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(7000) })
+      const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
       const contentType = response.headers.get('content-type')
       const sample = (await response.text()).slice(0, 160)
       results.push({ url, status: response.status, contentType, sample })
