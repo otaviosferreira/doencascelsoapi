@@ -1020,6 +1020,64 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
 })
 
 
+app.get('/api/vaccination/recent/availability', async (req, res) => {
+  const year = Number(req.query.year || 2026)
+  const state = String(req.query.state || '').toUpperCase()
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) {
+    return res.status(400).json({ status: 'error', message: 'Os microdados SI-PNI aceitam anos entre 2020 e 2026.' })
+  }
+  if (!Object.hasOwn(ibgeStateCodes, state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  try {
+    const response = await fetch('https://data.sidneybissoli.com/sipni/manifest.json', { signal: AbortSignal.timeout(20000) })
+    if (!response.ok) throw new Error('Manifesto SI-PNI respondeu HTTP ' + response.status)
+    const manifest = await response.json()
+    const months = Object.entries(manifest.partitions || {})
+      .filter(([key]) => key.startsWith(String(year) + '-'))
+      .map(([key, partition]) => {
+        const month = key.slice(5, 7)
+        const files = (Array.isArray(partition.output_files) ? partition.output_files : []).filter(item =>
+          typeof item?.path === 'string' &&
+          item.path.includes('/ano=' + year + '/mes=' + month + '/uf=' + state + '/') &&
+          item.path.toLowerCase().endsWith('.parquet')
+        )
+        return {
+          month,
+          available: files.length > 0,
+          fileCount: files.length,
+          monthlyManifestRecords: partition.total_records ?? null,
+          processingTimestamp: partition.processing_timestamp ?? null,
+          officialSource: partition.source_url ?? null
+        }
+      })
+      .sort((a, b) => a.month.localeCompare(b.month))
+    res.json({
+      status: 'ok',
+      dataset: 'SI-PNI microdados de vacinação de rotina',
+      year,
+      state,
+      territorialBasis: 'establishment',
+      territorialLabel: 'Município do estabelecimento de saúde',
+      availableMonths: months.filter(item => item.available).map(item => item.month),
+      months,
+      source: {
+        provider: 'healthbr-data — espelho comunitário',
+        officialOrigin: 'Ministério da Saúde / OpenDATASUS — SI-PNI microdados',
+        license: 'CC-BY-4.0',
+        repository: 'https://github.com/SidneyBissoli/healthbr-data'
+      },
+      checkedAt: new Date().toISOString()
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível consultar a disponibilidade mensal dos microdados SI-PNI.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 const pniRecentPartitionCache = new Map()
 
 app.get('/api/vaccination/recent', async (req, res) => {
