@@ -1019,6 +1019,220 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
   }
 })
 
+
+const pniRecentPartitionCache = new Map()
+
+app.get('/api/vaccination/recent', async (req, res) => {
+  const year = Number(req.query.year)
+  const month = String(req.query.month || '').padStart(2, '0')
+  const state = String(req.query.state || '').toUpperCase()
+  const municipality = req.query.municipality ? pniMunicipalityCode(req.query.municipality) : null
+  const vaccineCode = req.query.vaccineCode ? String(req.query.vaccineCode).trim() : null
+  const doseCode = req.query.doseCode ? String(req.query.doseCode).trim() : null
+
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) {
+    return res.status(400).json({ status: 'error', message: 'Os microdados SI-PNI aceitam anos entre 2020 e 2026.' })
+  }
+  if (!/^(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ status: 'error', message: 'Informe um mês entre 01 e 12.' })
+  }
+  if (!Object.hasOwn(ibgeStateCodes, state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  if (req.query.municipality && !municipality) {
+    return res.status(400).json({ status: 'error', message: 'Informe um código IBGE de município com 6 ou 7 dígitos.' })
+  }
+
+  const cacheKey = [year, month, state].join('-')
+  try {
+    let partitionData = pniRecentPartitionCache.get(cacheKey)
+    if (!partitionData) {
+      const response = await fetch('https://data.sidneybissoli.com/sipni/manifest.json', { signal: AbortSignal.timeout(20000) })
+      if (!response.ok) throw new Error('Manifesto SI-PNI respondeu HTTP ' + response.status)
+      const manifest = await response.json()
+      const partition = manifest.partitions?.[[year, month].join('-')]
+      if (!partition) {
+        return res.status(404).json({ status: 'not_found', message: 'Não existe partição SI-PNI publicada para o mês solicitado.' })
+      }
+      const outputFiles = Array.isArray(partition.output_files) ? partition.output_files : []
+      const stateFiles = outputFiles.filter(item =>
+        typeof item?.path === 'string' &&
+        item.path.includes('/ano=' + year + '/mes=' + month + '/uf=' + state + '/') &&
+        item.path.toLowerCase().endsWith('.parquet')
+      )
+      if (!stateFiles.length) {
+        return res.status(404).json({
+          status: 'partition_file_missing',
+          message: 'Não existem arquivos de microdados publicados para a UF de estabelecimento neste mês.',
+          year, month, state
+        })
+      }
+
+      const { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } = await import('hyparquet')
+      const { compressors } = await import('hyparquet-compressors')
+      const wantedColumns = [
+        'co_documento','co_troca_documento','st_documento','dt_deletado_rnds',
+        'dt_vacina','co_municipio_estabelecimento','co_vacina','sg_imunobiologico',
+        'co_dose_vacina','ds_tipo_dose'
+      ]
+      const allRows = []
+      const documentIds = new Set()
+      let duplicateDocumentIds = 0
+      let excludedDocumentStatuses = 0
+      let excludedDeletedDocuments = 0
+      let includedReplacementDocuments = 0
+      let sourceRows = 0
+      const fileChecks = []
+
+      for (const fileEntry of stateFiles) {
+        const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+        const file = await asyncBufferFromUrl({ url: fileUrl })
+        const metadata = await parquetMetadataAsync(file)
+        const { parquetSchema } = await import('hyparquet')
+        const columns = parquetSchema(metadata).children.map(child => child.element.name)
+        const selectedColumns = wantedColumns.filter(name => columns.includes(name))
+        for (const required of ['co_documento','st_documento','dt_vacina','co_municipio_estabelecimento','co_vacina','co_dose_vacina']) {
+          if (!columns.includes(required)) throw new Error('Coluna obrigatória ausente no Parquet: ' + required)
+        }
+        const rows = await parquetReadObjects({ file, columns: selectedColumns, compressors })
+        sourceRows += rows.length
+        for (const row of rows) {
+          const status = String(row.st_documento ?? '').trim().toLowerCase()
+          if (status !== 'final') {
+            excludedDocumentStatuses += 1
+            continue
+          }
+          if (String(row.dt_deletado_rnds ?? '').trim()) {
+            excludedDeletedDocuments += 1
+            continue
+          }
+          const documentId = String(row.co_documento ?? '').trim()
+          if (!documentId) continue
+          if (documentIds.has(documentId)) {
+            duplicateDocumentIds += 1
+            continue
+          }
+          documentIds.add(documentId)
+          if (String(row.co_troca_documento ?? '').trim()) includedReplacementDocuments += 1
+
+          const vaccinationDate = String(row.dt_vacina ?? '').trim()
+          if (!vaccinationDate.startsWith(String(year) + '-' + month)) continue
+          const facilityMunicipality = pniMunicipalityCode(row.co_municipio_estabelecimento)
+          if (!facilityMunicipality) continue
+          if (municipality && facilityMunicipality !== municipality) continue
+
+          const vaccine = String(row.co_vacina ?? '').trim()
+          const dose = String(row.co_dose_vacina ?? '').trim()
+          if (vaccineCode && vaccine !== vaccineCode) continue
+          if (doseCode && dose !== doseCode) continue
+
+          allRows.push({
+            municipalityCode: facilityMunicipality,
+            vaccineCode: vaccine,
+            vaccineName: String(row.sg_imunobiologico ?? '').trim() || ('Código ' + vaccine),
+            doseCode: dose,
+            doseName: String(row.ds_tipo_dose ?? '').trim() || ('Dose ' + dose)
+          })
+        }
+        if (fileChecks.length < 3) {
+          fileChecks.push({
+            rows: Number(metadata.num_rows),
+            path: fileEntry.path,
+            sha256: fileEntry.sha256 ?? null
+          })
+        }
+      }
+
+      partitionData = {
+        allRows,
+        stateFilesCount: stateFiles.length,
+        sourceRows,
+        duplicateDocumentIds,
+        excludedDocumentStatuses,
+        excludedDeletedDocuments,
+        includedReplacementDocuments,
+        fileChecks,
+        officialSource: partition.source_url ?? null,
+        processingTimestamp: partition.processing_timestamp ?? null,
+        monthlyManifestRecordCount: partition.total_records ?? null
+      }
+      pniRecentPartitionCache.set(cacheKey, partitionData)
+      while (pniRecentPartitionCache.size > 2) {
+        pniRecentPartitionCache.delete(pniRecentPartitionCache.keys().next().value)
+      }
+    }
+
+    const municipalityCounts = new Map()
+    const vaccineCounts = new Map()
+    const doseCounts = new Map()
+    for (const row of partitionData.allRows) {
+      const city = municipalityCounts.get(row.municipalityCode) || 0
+      municipalityCounts.set(row.municipalityCode, city + 1)
+      const vaccineKey = row.vaccineCode
+      const vaccine = vaccineCounts.get(vaccineKey) || { code: vaccineKey, name: row.vaccineName, doses: 0 }
+      vaccine.doses += 1
+      vaccineCounts.set(vaccineKey, vaccine)
+      const doseKey = row.doseCode
+      const dose = doseCounts.get(doseKey) || { code: doseKey, name: row.doseName, doses: 0 }
+      dose.doses += 1
+      doseCounts.set(doseKey, dose)
+    }
+
+    const topMunicipalities = [...municipalityCounts.entries()]
+      .map(([municipalityCode, doses]) => ({ municipalityCode, doses }))
+      .sort((a,b) => b.doses - a.doses)
+    const vaccines = [...vaccineCounts.values()].sort((a,b) => b.doses - a.doses)
+    const doseTypes = [...doseCounts.values()].sort((a,b) => b.doses - a.doses)
+    res.json({
+      status: 'ok',
+      dataset: 'microdata',
+      year,
+      month,
+      state,
+      municipality,
+      territorialBasis: 'establishment',
+      territorialLabel: 'Local de aplicação (município do estabelecimento de saúde)',
+      filters: { vaccineCode, doseCode },
+      summary: {
+        dosesApplied: partitionData.allRows.length,
+        sourceRows: partitionData.sourceRows,
+        municipalities: municipalityCounts.size,
+        immunobiologics: vaccineCounts.size,
+        filesRead: partitionData.stateFilesCount,
+        duplicateDocumentIdsExcluded: partitionData.duplicateDocumentIds,
+        invalidDocumentStatusExcluded: partitionData.excludedDocumentStatuses,
+        deletedDocumentsExcluded: partitionData.excludedDeletedDocuments,
+        replacementDocumentsIncluded: partitionData.includedReplacementDocuments
+      },
+      vaccines,
+      doseTypes,
+      municipalities: municipality ? [] : topMunicipalities.slice(0, 100),
+      source: {
+        provider: 'healthbr-data — espelho comunitário',
+        officialOrigin: 'Ministério da Saúde / OpenDATASUS — SI-PNI microdados',
+        license: 'CC-BY-4.0',
+        mirrorRepository: 'https://github.com/SidneyBissoli/healthbr-data',
+        originalSource: partitionData.officialSource,
+        processingTimestamp: partitionData.processingTimestamp,
+        manifestMonthlyRecords: partitionData.monthlyManifestRecordCount,
+        sampleFiles: partitionData.fileChecks
+      },
+      methodology: {
+        territory: 'Por limitação de particionamento, esta consulta agrega registros por UF e município do estabelecimento de aplicação, não por residência do paciente.',
+        documentStatus: 'Inclui somente st_documento=final. Registros com status diferente de final e documentos com dt_deletado_rnds preenchido são excluídos.',
+        replacements: 'O novo documento de substituição permanece como registro ativo; os documentos anteriores não devem ser contados novamente. O campo co_troca_documento é informado apenas como indicador de qualidade.',
+        count: 'Cada documento final único representa um registro de dose; não representa uma pessoa única. Não somar este total a indicadores baseados em município de residência.'
+      }
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível consultar os microdados de vacinação para o período selecionado.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
