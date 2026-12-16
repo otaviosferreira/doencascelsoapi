@@ -101,7 +101,9 @@ app.get('/api/sources/connectivity', async (_req, res) => {
   const probes = [
     { name: 'demas-api', url: officialBase + '/' },
     { name: 'portal-ckan-dengue', url: 'https://dadosabertos.saude.gov.br/api/3/action/package_show?id=arboviroses-dengue' },
-    { name: 'sinan-zika-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip' }
+    { name: 'sinan-zika-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip' },
+    { name: 'sinan-dengue-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/parquet/DENGBR26.parquet.zip' },
+    { name: 'sinan-chikungunya-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Chikungunya/parquet/CHIKBR26.parquet.zip' }
   ]
   const results = await Promise.all(probes.map(async probe => {
     try {
