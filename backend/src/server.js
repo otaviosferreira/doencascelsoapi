@@ -306,30 +306,32 @@ app.get('/api/sources/pni/sipni-form', async (_req, res) => {
       signal: AbortSignal.timeout(20000)
     })
     const html = await response.text()
-    const forms = [...html.matchAll(/<form\\b([^>]*)>([\\s\\S]*?)<\\/form>/gi)].map((match, index) => {
+    const forms = [...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)].map((match, index) => {
       const attrs = match[1]
       const body = match[2]
-      const attr = (name) => attrs.match(new RegExp(name + '=["\\']([^"\\']*)', 'i'))?.[1] || null
-      const inputs = [...body.matchAll(/<input\\b([^>]*)>/gi)].map(item => {
-        const a = item[1]
-        const get = name => a.match(new RegExp(name + '=["\\']([^"\\']*)', 'i'))?.[1] || ''
-        return { type: get('type'), name: get('name'), id: get('id'), value: get('value') }
-      })
-      const selects = [...body.matchAll(/<select\\b([^>]*)>([\\s\\S]*?)<\\/select>/gi)].map(item => {
-        const a = item[1]
-        const get = name => a.match(new RegExp(name + '=["\\']([^"\\']*)', 'i'))?.[1] || ''
-        const options = [...item[2].matchAll(/<option\\b([^>]*)>([\\s\\S]*?)<\\/option>/gi)].map(option => ({
-          value: option[1].match(/value=["\\']([^"\\']*)/i)?.[1] || '',
+      const getAttr = (source, name) => source.match(new RegExp(name + '="([^"]*)"', 'i'))?.[1] || ''
+      const inputs = [...body.matchAll(/<input\b([^>]*)>/gi)].map(item => ({
+        type: getAttr(item[1], 'type'),
+        name: getAttr(item[1], 'name'),
+        id: getAttr(item[1], 'id'),
+        value: getAttr(item[1], 'value')
+      }))
+      const selects = [...body.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)].map(item => {
+        const options = [...item[2].matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map(option => ({
+          value: getAttr(option[1], 'value'),
           label: option[2].replace(/<[^>]+>/g, '').trim()
         }))
-        return { name: get('name'), id: get('id'), optionCount: options.length, options: options.slice(0, 60) }
+        return { name: getAttr(item[1], 'name'), id: getAttr(item[1], 'id'), optionCount: options.length, options: options.slice(0, 60) }
       })
-      const submitControls = [...body.matchAll(/<(?:button|input|a)\\b([^>]*)(?:>|\\/)>/gi)].map(item => {
-        const a = item[1]
-        const get = name => a.match(new RegExp(name + '=["\\']([^"\\']*)', 'i'))?.[1] || ''
-        return { tag: item[0].match(/^<([a-z]+)/i)?.[1], type: get('type'), name: get('name'), id: get('id'), value: get('value'), onclick: get('onclick').slice(0,180) }
-      }).filter(item => /submit|pesquisar|export|consulta/i.test([item.type,item.name,item.id,item.value,item.onclick].join(' ')))
-      return { index, id: attr('id'), name: attr('name'), action: attr('action'), method: attr('method') || 'get', inputs, selects, submitControls }
+      return {
+        index,
+        id: getAttr(attrs, 'id'),
+        name: getAttr(attrs, 'name'),
+        action: getAttr(attrs, 'action'),
+        method: getAttr(attrs, 'method') || 'get',
+        inputs,
+        selects
+      }
     })
     res.json({
       status: response.ok ? 'ok' : 'source_unavailable',
