@@ -44,7 +44,7 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 
 - Indicadores reais integrados: dengue, chikungunya e zika (2025 e 2026).
 - Febre amarela, COVID-19, tuberculose, hanseníase, malária, influenza e outros agravos ainda não possuem agregação implementada.
-- **PNI:** a API DEMAS em `apidadosabertos.saude.gov.br` e o host legado `covid-insumos.saude.gov.br` recusaram conexão a partir do Render. Os arquivos mensais CSV do PNI no S3 estão publicados, mas os arquivos de 2025/2026 medidos nesta etapa variam aproximadamente de 0,7 GB a 4,9 GB comprimidos por mês. Não são processados no Render Free para evitar reinicializações por falta de memória; por isso `vaccinations` permanece `null` e não é exibido como zero.
+- **PNI recente (2020+):** a API DEMAS e os formulários SI-PNI continuam instáveis/indisponíveis a partir do Render. Os arquivos mensais do Ministério são grandes demais para processamento dentro do Render Free. Os microdados 2020+ ainda não são incorporados ao painel; por isso `vaccinations` permanece `null` nas respostas epidemiológicas `/api/indicators`. A série histórica agregada 1994–2019 passou a ser consultável separadamente por `/api/vaccination/historical`.
 - Os óbitos em investigação são exibidos separadamente e não somados aos óbitos pelo agravo.
 - Os arquivos SINAN podem ser preliminares e sofrer revisões; os resultados devem ser interpretados conforme a data de atualização da fonte.
 
@@ -54,7 +54,7 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 - Arquivos mensais CSV seguem o padrão `https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/PNI/csv/vacinacao_{mes}_{ano}_csv.zip`.
 - Painel oficial de cobertura vacinal: https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html
 - DATASUS — Imunizações desde 1994: https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/.
-- O painel Saúde em Dados mantém o indicador de doses sem valor enquanto não houver uma fonte agregada que possa ser processada com segurança. Os links oficiais são apresentados na interface.
+- O painel mantém o indicador de doses sem valor na consulta epidemiológica 2025–2026; a série histórica PNI 1994–2019 fica disponível na aba **Vacinação histórica** e não é misturada aos indicadores SINAN.
 
 ## Deploy
 
@@ -154,3 +154,56 @@ Foi identificado o projeto comunitário `SidneyBissoli/healthbr-data`, que publi
 - Domínio de dados: https://data.sidneybissoli.com/
 
 **Status:** candidato técnico de terceiros, não fonte primária nem integração aprovada. Antes de usar em produção, é necessário auditar o manifesto específico dos dados de vacinação, conferir a origem oficial, os hashes/contagens e a licença aplicável aos dados redistribuídos. Nenhuma chamada ou credencial desse serviço foi adicionada ao backend. As doses PNI seguem sem consolidação no painel.
+
+
+## Integração histórica PNI (1994–2019) — publicada
+
+A aba **Vacinação histórica** consulta partições estaduais DPNI (doses aplicadas) e CPNI (cobertura vacinal) em Parquet. A origem declarada em cada partição é o arquivo original do DATASUS FTP (DPNI{UF}{AA}.DBF ou CPNI{UF}{AA}.DBF). Como a conexão FTP/SI-PNI a partir do Render é instável, o projeto utiliza o espelho comunitário healthbr-data para leitura das partições. O espelho publica manifestos com URL da fonte, MD5 de origem, tamanho, timestamp de processamento e caminhos dos Parquets. O repositório documenta a licença CC-BY 4.0 e a política de reprodutibilidade. É uma redistribuição de terceiros, não uma API do Ministério da Saúde.
+
+- Espelho/manifestos: https://data.sidneybissoli.com/sipni/agregados/
+- Repositório e licença: https://github.com/SidneyBissoli/healthbr-data
+- Política de proveniência: https://github.com/SidneyBissoli/healthbr-data/blob/master/docs/policy-reproducibility-pt.md
+- Dicionários de códigos utilizados na interface: https://github.com/SidneyBissoli/healthbR/blob/main/R/sipni_dictionary_data.R
+
+### Endpoint de consulta
+
+GET /api/vaccination/historical?dataset=doses&year=2019&state=BA
+
+Parâmetros:
+- dataset=doses|coverage
+- year=1994..2019
+- state=UF
+- municipality=2927408 (opcional; aceita 6 ou 7 dígitos)
+- vaccineCode=074 (opcional)
+- doseCode=01 e ageGroup=50 (opcionais quando o esquema daquele ano contém esses campos)
+
+DPNI retorna quantidade de doses, agrupamentos por imunobiológico/tipo/faixa, série mensal quando disponível e até 100 municípios com maiores quantidades no recorte estadual. CPNI retorna opções de imunobiológicos e, quando um código é escolhido, percentuais oficiais linha a linha por município, com doses e população-alvo. Percentuais de cobertura nunca são somados ou promediados entre vacinas.
+
+### Tratamento metodológico e limitações
+
+- **Doses não são pessoas únicas.** QT_DOSE soma as doses registradas, incluindo doses repetidas, reforços e diferentes imunobiológicos.
+- **Cobertura não é dose.** COBERT/COB é taxa percentual oficial de cada combinação município × indicador. Pode ultrapassar 100% nos dados publicados; valores originais são preservados e apresentados com essa ressalva.
+- **Código municipal:** 1994–2012 usa sete dígitos; o dígito verificador é removido para cruzamento com a geografia IBGE de seis dígitos. 2013–2019 já usa seis dígitos.
+- **Mudanças de esquema:** até 2012 existem campos FX_ETARIA e DOSE na cobertura; após 2013 a cobertura passa a indicadores compostos sem esses campos. Doses aplicadas também têm mudanças de colunas ao longo da série. Filtros que não existem naquele esquema não são apresentados.
+- **Proveniência:** as respostas da API incluem o arquivo original, timestamp do processamento, partição e URL do Parquet; os manifestos históricos têm MD5 dos arquivos DBF de origem. Alguns manifestos antigos não têm SHA-256 por arquivo Parquet, então não afirmar hash do Parquet quando ausente.
+- **Cobertura temporal publicada não garante todas as partições:** se determinado ano/UF não existir no manifesto, a API informa partição não encontrada; não preenche lacunas com zero.
+- **Microdados 2020+:** continuam fora da integração funcional. O manifesto do espelho tem volume muito grande e as variáveis de residência/estabelecimento, dicionários e amostras precisam de validação separada antes de liberar contagens municipais atuais.
+
+### Testes de produção PNI — 16/12/2026
+
+Testes executados no domínio Vercel, encaminhados ao backend Render:
+
+- /api/sources/pni/mirror-status: HTTP 200; os três manifestos históricos/microdados foram identificados; microdados 2020+ e agregados históricos têm origem/hash/contagens em seus manifestos.
+- DPNI BA 1994: HTTP 200; 46.607 linhas na partição; esquema com município de 7 dígitos.
+- DPNI BA 2018: HTTP 200; 635.997 linhas; partição maior testada sem timeout.
+- DPNI BA 2019: HTTP 200; 174.600 linhas; 1.435.922 doses na resposta agregada e 417 municípios com registros.
+- DPNI Salvador 2019: HTTP 200; 1.936 linhas selecionadas; 272.054 doses.
+- DPNI Salvador 1994: HTTP 200; normalização de código de 7 dígitos para os 6 dígitos IBGE.
+- CPNI BA 2019: HTTP 200; 9.563 linhas de origem e 417 municípios.
+- CPNI poliomielite 2019: HTTP 200; 417 percentuais por município, com doses e população-alvo.
+- CPNI BCG Salvador 1994 e 2013: HTTP 200; esquemas antigo com faixa/dose e novo com indicador composto, respectivamente.
+- Parâmetros inválidos (dataset, ano, UF, município): HTTP 400.
+- CI GitHub Actions #71: aprovado, com teste do backend e build do frontend.
+- Deploy Render para o commit 16f57d3: publicado como LIVE; Vercel para o mesmo commit: READY.
+
+**Importante:** os valores acima são resultados da partição histórica redistribuída, com origem registrada nos arquivos oficiais DATASUS. Não representam vacinação de 2020 em diante. A fonte pode sofrer revisões, e sua metodologia deve acompanhar os dados exibidos.
