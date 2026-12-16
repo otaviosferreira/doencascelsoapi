@@ -1,15 +1,36 @@
 # Integração de dados oficiais
 
-## Fontes previstas
-- Ministério da Saúde — API de Dados Abertos: https://apidadosabertos.saude.gov.br/v1/
+## Fontes e recursos identificados
+
+- API DEMAS / Ministério da Saúde: https://covid-insumos.saude.gov.br/
+- Swagger da API: https://covid-insumos.saude.gov.br/static/swagger.json
 - IBGE — API de localidades: https://servicodados.ibge.gov.br/api/v1/localidades/
 
-## Regra de integridade
-A aplicação não deve criar, estimar ou preencher números de casos, óbitos ou vacinação sem uma fonte identificável. Enquanto o recurso oficial e seus parâmetros não estiverem confirmados, a API retorna `source_not_configured` e a interface mantém os indicadores sem valores.
+A documentação Swagger do DEMAS lista recursos para:
+- Dengue: `/arboviroses/dengue`
+- Chikungunya: `/arboviroses/chikungunya`
+- Zika: `/arboviroses/zikavirus`
+- Febre amarela: `/arboviroses/febre-amarela-humanos-primatas-nao-humanos`
+- Doses aplicadas pelo PNI, com operações anuais de 2020 a 2026: `/vacinacao/doses-aplicadas-pni-{ano}`
+
+## Implementado nesta etapa
+
+- Catálogo dos recursos oficiais em `GET /api/sources/catalog`.
+- Proxy protegido por timeout para consultar o Swagger em `GET /api/sources/swagger`.
+- Rotas de consulta dos recursos de arboviroses em `GET /api/sources/arboviroses/:disease`.
+- Rotas de consulta das doses do PNI em `GET /api/sources/vaccination/:year`.
+- Respostas de erro padronizadas quando a fonte oficial estiver indisponível.
+- Consulta de municípios pelo IBGE com código oficial e nome.
+
+## Limitação que ainda precisa ser resolvida
+
+A documentação consultada confirma os caminhos dos recursos, mas a consolidação dos indicadores depende de verificar no Swagger os nomes exatos dos parâmetros e dos campos de resposta. Por isso, as rotas de fonte retornam o conteúdo oficial bruto e as rotas agregadas `/api/indicators` e `/api/compare` permanecem explicitamente como pendentes. Não somar registros sem confirmar a definição de caso, município de residência/notificação, período e classificação final.
 
 ## Próxima etapa técnica
-1. Catalogar os recursos publicados pela API do Ministério da Saúde.
-2. Selecionar conjuntos de dados que possuam doença, período e recorte territorial.
-3. Confirmar os nomes dos campos e filtros aceitos em cada recurso.
-4. Implementar adaptadores específicos e normalizar respostas.
-5. Testar consulta estadual, municipal, série histórica e comparação.
+
+1. Ler os parâmetros e schemas de resposta no Swagger em ambiente com acesso à API.
+2. Mapear os códigos IBGE e campos de UF/município nos registros.
+3. Definir contagem de notificações, casos confirmados e óbitos sem misturar conceitos.
+4. Integrar vacinação separadamente dos agravos.
+5. Implementar agregações estadual e municipal, séries temporais e comparações.
+6. Testar com amostras oficiais e registrar data de atualização e fonte em cada visualização.
