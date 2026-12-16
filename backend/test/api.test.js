@@ -123,3 +123,25 @@ test('carrega o mapa oficial das unidades federativas do Brasil', { timeout: 300
   assert.equal(body.data?.type, 'FeatureCollection')
   assert.ok(body.data.features.length >= 27)
 })
+
+test('diagnostica os endereços oficiais alternativos do DEMAS', { timeout: 30000 }, async () => {
+  const urls = [
+    'https://apidadosabertos.saude.gov.br/v1/',
+    'https://apidadosabertos.saude.gov.br/v1/static/swagger.json',
+    'https://apidadosabertos.saude.gov.br/v1/swagger.json',
+    'https://apidadosabertos.saude.gov.br/v1/arboviroses/dengue',
+    'https://covid-insumos.saude.gov.br/static/swagger.json'
+  ]
+  const results = []
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(7000) })
+      const contentType = response.headers.get('content-type')
+      const sample = (await response.text()).slice(0, 160)
+      results.push({ url, status: response.status, contentType, sample })
+    } catch (error) {
+      results.push({ url, error: error.cause?.code || error.message })
+    }
+  }
+  console.log('DEMAS_ENDPOINT_DIAGNOSTICS=' + JSON.stringify(results))
+})
