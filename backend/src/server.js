@@ -165,7 +165,7 @@ async function loadSinanAggregate(disease, year) {
       const stateCode = String(row.SG_UF || '').padStart(2, '0')
       if (!ibgeCodeToUf[stateCode]) return
       const municipalityCode = String(row.ID_MN_RESI || '').replace(/\D/g, '').slice(0, 6).padStart(6, '0')
-      const dateValue = row.DT_SIN_PRI || row.DT_NOTIFIC
+      const dateValue = row.DT_NOTIFIC || row.DT_SIN_PRI
       const parsedDate = dateValue ? new Date(dateValue) : null
       const month = parsedDate && !Number.isNaN(parsedDate.getTime())
         ? parsedDate.getUTCFullYear() + '-' + String(parsedDate.getUTCMonth() + 1).padStart(2, '0')
