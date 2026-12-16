@@ -63,7 +63,7 @@ export default function MapPanel({ api, selectedState, onSelectState, selectedMu
     const code = String(feature.properties?.codarea || feature.id || '')
     if (municipalityView) {
       const name = municipalities[code]
-      if (name) onSelectMunicipality(name)
+      if (name) onSelectMunicipality(code)
       return
     }
     const uf = ibgeToUf[code.slice(-2)] || ibgeToUf[code]
@@ -83,7 +83,7 @@ export default function MapPanel({ api, selectedState, onSelectState, selectedMu
       {geo.features.map((feature, index) => {
         const code = String(feature.properties?.codarea || feature.id || '')
         const name = municipalityView ? (municipalities[code] || 'Município ' + code) : (stateNames[ibgeToUf[code.slice(-2)] || ibgeToUf[code]] || 'Estado')
-        const active = municipalityView ? selectedMunicipality === name : selectedState === (ibgeToUf[code.slice(-2)] || ibgeToUf[code])
+        const active = municipalityView ? selectedMunicipality === code : selectedState === (ibgeToUf[code.slice(-2)] || ibgeToUf[code])
         return <path key={code || index} d={pathFor(feature) || ''} className={active ? 'map-shape selected' : 'map-shape'} onClick={() => chooseFeature(feature)} role="button" tabIndex={0} aria-label={name} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') chooseFeature(feature) }}>
           <title>{name}</title>
         </path>
