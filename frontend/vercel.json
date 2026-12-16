@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://saude-em-dados-api.onrender.com/api/:path*"
+    }
+  ]
+}
