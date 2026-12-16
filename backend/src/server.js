@@ -57,6 +57,31 @@ app.get('/api/health', (_req, res) => res.json({
 
 app.get('/api/territories/states', (_req, res) => res.json({ data: states.map(([uf, name]) => ({ uf, name })) }))
 
+const ibgeStateCodes = {
+  RO:'11', AC:'12', AM:'13', RR:'14', PA:'15', AP:'16', TO:'17',
+  MA:'21', PI:'22', CE:'23', RN:'24', PB:'25', PE:'26', AL:'27', SE:'28', BA:'29',
+  MG:'31', ES:'32', RJ:'33', SP:'35', PR:'41', SC:'42', RS:'43',
+  MS:'50', MT:'51', GO:'52', DF:'53'
+}
+
+app.get('/api/territories/map', async (req, res) => {
+  const uf = String(req.query.state || '').toUpperCase()
+  if (uf && !ibgeStateCodes[uf]) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  const target = uf
+    ? 'estados/' + ibgeStateCodes[uf] + '?intrarregiao=municipio'
+    : 'paises/BR?intrarregiao=UF'
+  const url = 'https://servicodados.ibge.gov.br/api/v3/malhas/' + target + '&formato=application%2Fvnd.geo%2Bjson&qualidade=minima'
+  try {
+    const response = await fetch(url, { headers: { accept: 'application/geo+json, application/json' }, signal: AbortSignal.timeout(20000) })
+    if (!response.ok) throw new Error('IBGE respondeu com HTTP ' + response.status)
+    const data = await response.json()
+    if (data.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('O IBGE não retornou uma FeatureCollection GeoJSON válida.')
+    res.json({ status: 'ok', source: url, level: uf ? 'municipality' : 'state', state: uf || null, data })
+  } catch (error) {
+    res.status(502).json({ status: 'unavailable', message: 'Não foi possível carregar a malha territorial oficial do IBGE.', detail: error.message })
+  }
+})
+
 app.get('/api/territories/municipalities', async (req, res) => {
   const uf = String(req.query.state || '').toUpperCase()
   if (!states.some(([code]) => code === uf)) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
