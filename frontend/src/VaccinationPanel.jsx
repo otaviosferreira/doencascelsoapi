@@ -19,10 +19,24 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
   const [month, setMonth] = useState('11')
   const [availableMonths, setAvailableMonths] = useState([])
   const [availabilityError, setAvailabilityError] = useState('')
+  const [recentAvailable, setRecentAvailable] = useState(false)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(api + '/vaccination/recent/availability?' + new URLSearchParams({ year: '2026', state }), { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return false
+        const data = await response.json()
+        return data.status === 'ok'
+      })
+      .then(setRecentAvailable)
+      .catch(() => setRecentAvailable(false))
+    return () => controller.abort()
+  }, [api, state])
 
   useEffect(() => {
     if (dataset !== 'recent') {
@@ -105,7 +119,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
         <select value={dataset} onChange={event => { const next = event.target.value; setDataset(next); setYear(next === 'recent' ? '2026' : '2019'); setVaccineCode(''); setDoseCode(''); setAgeGroup(''); setResult(null) }}>
           <option value="doses">Doses aplicadas (1994–2019)</option>
           <option value="coverage">Cobertura vacinal (1994–2019)</option>
-          <option value="recent">Doses recentes (2020–2026)</option>
+          <option value="recent" disabled={!recentAvailable}>Doses recentes (2020–2026){recentAvailable ? '' : ' · aguardando publicação da API'}</option>
         </select>
       </label>
       <label>Ano
