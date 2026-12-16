@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Syringe, Search, Database, Info, MapPin } from 'lucide-react'
 
 const historicalYears = Array.from({ length: 26 }, (_, index) => String(2019 - index))
@@ -17,9 +17,39 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
   const [doseCode, setDoseCode] = useState('')
   const [ageGroup, setAgeGroup] = useState('')
   const [month, setMonth] = useState('11')
+  const [availableMonths, setAvailableMonths] = useState([])
+  const [availabilityError, setAvailabilityError] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+
+  useEffect(() => {
+    if (dataset !== 'recent') {
+      setAvailabilityError('')
+      return
+    }
+    const controller = new AbortController()
+    setAvailabilityError('')
+    fetch(api + '/vaccination/recent/availability?' + new URLSearchParams({ year, state }), { signal: controller.signal })
+      .then(async response => {
+        const data = await response.json()
+        if (!response.ok || data.status !== 'ok') throw new Error(data.message || 'Não foi possível listar os meses disponíveis.')
+        return data
+      })
+      .then(data => {
+        const nextMonths = data.availableMonths || []
+        setAvailableMonths(nextMonths)
+        if (nextMonths.length && !nextMonths.includes(month)) setMonth(nextMonths[nextMonths.length - 1])
+      })
+      .catch(error => {
+        if (error.name !== 'AbortError') {
+          setAvailableMonths([])
+          setAvailabilityError(error.message || 'Falha ao consultar disponibilidade mensal.')
+        }
+      })
+    return () => controller.abort()
+  }, [api, dataset, year, state])
 
   async function consult() {
     setLoading(true)
@@ -85,7 +115,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
       </label>
       {dataset === 'recent' && <label>Mês
         <select value={month} onChange={event => { setMonth(event.target.value); setResult(null) }}>
-          {months.map(item => <option key={item} value={item}>{item}</option>)}
+          {(availableMonths.length ? availableMonths : months).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
       </label>}
       <label>Imunobiológico
@@ -115,6 +145,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
 
     <div className="selection-line"><MapPin size={14}/><span>{selectedPlace}</span><span className="separator">•</span><span>{year}</span><span className="separator">•</span><span>{dataset === 'doses' ? 'Doses aplicadas' : 'Cobertura vacinal'}</span></div>
 
+    {availabilityError && dataset === 'recent' && <div className="compare-message">{availabilityError}</div>}
     {error && <div className="compare-message">{error}</div>}
 
     {result?.dataset === 'microdata' && <>
