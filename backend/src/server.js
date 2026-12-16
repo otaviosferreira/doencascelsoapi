@@ -678,7 +678,10 @@ app.get('/api/vaccination/historical', async (req, res) => {
         municipalities: municipality ? [] : municipalityBreakdown.slice(0, 100),
         monthlySeries: [...monthlyRows.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([period,doses]) => ({ period, doses })),
         source: {
-          provider: 'Ministério da Saúde / DATASUS — SI-PNI (DPNI)',
+          provider: 'healthbr-data — espelho comunitário de dados SI-PNI',
+          officialOrigin: 'Ministério da Saúde / DATASUS — SI-PNI (DPNI)',
+          license: 'CC-BY-4.0 (redistribuição healthbr-data)',
+          mirrorRepository: 'https://github.com/SidneyBissoli/healthbr-data',
           originalFile: sourceData.source,
           processingTimestamp: sourceData.processingTimestamp,
           parquet: sourceData.fileUrl,
@@ -734,7 +737,10 @@ app.get('/api/vaccination/historical', async (req, res) => {
       ageGroups: ageGroupOptions,
       coverageRecords: vaccineCode ? limitedRecords : [],
       source: {
-        provider: 'Ministério da Saúde / DATASUS — SI-PNI (CPNI)',
+        provider: 'healthbr-data — espelho comunitário de dados SI-PNI',
+        officialOrigin: 'Ministério da Saúde / DATASUS — SI-PNI (CPNI)',
+        license: 'CC-BY-4.0 (redistribuição healthbr-data)',
+        mirrorRepository: 'https://github.com/SidneyBissoli/healthbr-data',
         originalFile: sourceData.source,
         processingTimestamp: sourceData.processingTimestamp,
         parquet: sourceData.fileUrl,
