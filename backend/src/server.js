@@ -697,11 +697,23 @@ app.get('/api/vaccination/historical', async (req, res) => {
       if (a.municipalityCode !== b.municipalityCode) return a.municipalityCode.localeCompare(b.municipalityCode)
       return a.vaccineCode.localeCompare(b.vaccineCode)
     })
-    const vaccineOptions = [...new Map(coverageRecords.map(item => [item.vaccineCode, {
-      code: item.vaccineCode,
-      name: item.vaccineName,
-      records: coverageRecords.filter(other => other.vaccineCode === item.vaccineCode).length
-    }])).values()].sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'))
+    const vaccineCounts = new Map()
+    for (const item of coverageRecords) {
+      const current = vaccineCounts.get(item.vaccineCode) || {
+        code: item.vaccineCode,
+        name: item.vaccineName,
+        records: 0
+      }
+      current.records += 1
+      vaccineCounts.set(item.vaccineCode, current)
+    }
+    const vaccineOptions = [...vaccineCounts.values()].sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'))
+    const doseTypeOptions = sourceData.columns.includes('DOSE')
+      ? Object.entries(pniDictionary.doseTypes).map(([code,name]) => ({ code, name }))
+      : []
+    const ageGroupOptions = sourceData.columns.includes('FX_ETARIA')
+      ? Object.entries(pniDictionary.ageGroups).map(([code,name]) => ({ code, name }))
+      : []
     const limitedRecords = coverageRecords.slice(0, 500)
     return res.json({
       status: 'ok',
@@ -718,6 +730,8 @@ app.get('/api/vaccination/historical', async (req, res) => {
         truncated: coverageRecords.length > limitedRecords.length
       },
       vaccineOptions,
+      doseTypes: doseTypeOptions,
+      ageGroups: ageGroupOptions,
       coverageRecords: vaccineCode ? limitedRecords : [],
       source: {
         provider: 'Ministério da Saúde / DATASUS — SI-PNI (CPNI)',
