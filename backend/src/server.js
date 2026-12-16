@@ -298,6 +298,70 @@ app.get('/api/sources/pni/resources', async (req, res) => {
 })
 
 
+app.get('/api/sources/pni/mirror-status', async (_req, res) => {
+  const base = 'https://data.sidneybissoli.com/'
+  const manifests = [
+    { dataset: 'microdados', path: 'sipni/manifest.json', period: '2020+' },
+    { dataset: 'doses', path: 'sipni/agregados/doses/manifest.json', period: '1994–2019' },
+    { dataset: 'cobertura', path: 'sipni/agregados/cobertura/manifest.json', period: '1994–2019' }
+  ]
+  const results = await Promise.all(manifests.map(async item => {
+    const url = base + item.path
+    try {
+      const response = await fetch(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(12000)
+      })
+      if (!response.ok) {
+        return { ...item, url, available: false, httpStatus: response.status }
+      }
+      const manifest = await response.json()
+      const partitions = manifest.partitions && typeof manifest.partitions === 'object'
+        ? Object.entries(manifest.partitions)
+        : []
+      const totalRecords = partitions.reduce((sum, [, part]) => {
+        const value = Number(part?.total_records)
+        return sum + (Number.isFinite(value) ? value : 0)
+      }, 0)
+      const processingTimes = partitions
+        .map(([, part]) => part?.processing_timestamp)
+        .filter(value => typeof value === 'string')
+        .sort()
+      const sourceSample = partitions.find(([, part]) => part?.source_url)?.[1] || null
+      return {
+        ...item,
+        url,
+        available: true,
+        httpStatus: response.status,
+        partitionCount: partitions.length,
+        totalRecords: totalRecords || null,
+        latestProcessingTimestamp: processingTimes.at(-1) || null,
+        sourceUrlSample: sourceSample?.source_url || null,
+        hasSourceHash: Boolean(sourceSample?.source_hash_md5 || sourceSample?.source_md5),
+        hasOutputHashes: Boolean(sourceSample?.output_files || sourceSample?.files)
+      }
+    } catch (error) {
+      return {
+        ...item,
+        url,
+        available: false,
+        error: error.cause?.code || error.message
+      }
+    }
+  }))
+  res.json({
+    status: 'ok',
+    provider: 'healthbr-data — espelho comunitário de SI-PNI',
+    providerRepository: 'https://github.com/SidneyBissoli/healthbr-data',
+    provenancePolicy: 'https://github.com/SidneyBissoli/healthbr-data/blob/master/docs/policy-reproducibility-pt.md',
+    officialOrigin: 'Ministério da Saúde / OpenDATASUS / DATASUS',
+    note: 'A disponibilidade do manifesto não habilita por si só os indicadores. Validar cada source_url, hashes, dicionários, esquema e licença antes da ingestão.',
+    automatedIntegration: false,
+    checkedAt: new Date().toISOString(),
+    datasets: results
+  })
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
