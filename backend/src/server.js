@@ -382,6 +382,93 @@ app.get('/api/sources/pni/mirror-status', async (_req, res) => {
   })
 })
 
+app.get('/api/sources/pni/sample', async (req, res) => {
+  const dataset = String(req.query.dataset || 'doses').toLowerCase()
+  const year = Number(req.query.year || 2019)
+  const state = String(req.query.state || 'BA').toUpperCase()
+  if (!['doses', 'coverage'].includes(dataset)) {
+    return res.status(400).json({ status: 'error', message: 'dataset deve ser doses ou coverage.' })
+  }
+  if (!Number.isInteger(year) || year < 1994 || year > 2019) {
+    return res.status(400).json({ status: 'error', message: 'A amostra histórica aceita anos de 1994 a 2019.' })
+  }
+  if (!Object.hasOwn(ibgeStateCodes, state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  const prefix = dataset === 'doses' ? 'sipni/agregados/doses' : 'sipni/agregados/cobertura'
+  const manifestUrl = 'https://data.sidneybissoli.com/' + prefix + '/manifest.json'
+  try {
+    const manifestResponse = await fetch(manifestUrl, { signal: AbortSignal.timeout(15000) })
+    if (!manifestResponse.ok) throw new Error('Manifesto respondeu HTTP ' + manifestResponse.status)
+    const manifest = await manifestResponse.json()
+    const partitionKey = year + '-' + state
+    const partition = manifest.partitions?.[partitionKey]
+    if (!partition) {
+      return res.status(404).json({ status: 'not_found', message: 'Partição histórica não encontrada.', partitionKey })
+    }
+    const output = Array.isArray(partition.output_files) ? partition.output_files : []
+    const fileEntry = output.find(item => item?.path?.endsWith('.parquet'))
+    if (!fileEntry) throw new Error('Manifesto não contém arquivo Parquet para a partição.')
+    const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+    const { asyncBufferFromUrl, parquetMetadataAsync, parquetSchema, parquetReadObjects } = await import('hyparquet')
+    const file = await asyncBufferFromUrl({ url: fileUrl })
+    const metadata = await parquetMetadataAsync(file)
+    const schema = parquetSchema(metadata)
+    const columns = schema.children.map(child => child.element.name)
+    const selectedColumns = dataset === 'doses'
+      ? ['ANO', 'UF', 'MUNIC', 'FX_ETARIA', 'IMUNO', 'DOSE', 'QT_DOSE', 'ANOMES', 'MES'].filter(name => columns.includes(name))
+      : ['ANO', 'UF', 'MUNIC', 'IMUNO', 'QT_DOSE', 'POP', 'COBERT', 'COB'].filter(name => columns.includes(name))
+    const rows = await parquetReadObjects({
+      file,
+      columns: selectedColumns,
+      rowStart: 0,
+      rowEnd: Math.min(25, Number(metadata.num_rows))
+    })
+    const sample = rows.slice(0, 10).map(row => Object.fromEntries(
+      selectedColumns.map(column => [column, row[column] == null ? null : String(row[column])])
+    ))
+    const checks = {
+      hasMunicipality: columns.includes('MUNIC'),
+      hasDoseQuantity: columns.includes('QT_DOSE'),
+      municipalityCodeLength: [...new Set(sample.map(row => String(row.MUNIC || '').replace(/\D/g, '').length).filter(Boolean))],
+      rowSampleCount: rows.length
+    }
+    res.json({
+      status: 'ok',
+      source: 'healthbr-data mirror; official source recorded in partition provenance',
+      dataset,
+      year,
+      state,
+      partitionKey,
+      partitionRecordCount: partition.total_records ?? null,
+      file: {
+        url: fileUrl,
+        sizeBytes: fileEntry.size_bytes ?? null,
+        sha256: fileEntry.sha256 ?? null,
+        recordCount: fileEntry.record_count ?? null
+      },
+      parquet: {
+        rowCount: Number(metadata.num_rows),
+        columns,
+        selectedColumns,
+        checks
+      },
+      sourceProvenance: {
+        url: partition.source_url ?? null,
+        md5: partition.source_hash_md5 ?? partition.source_md5 ?? null,
+        processingTimestamp: partition.processing_timestamp ?? null
+      },
+      sample
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível ler a partição de validação SI-PNI.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
