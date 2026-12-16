@@ -297,11 +297,57 @@ app.get('/api/sources/pni/resources', async (req, res) => {
   res.json({ status: 'ok', year, source: 'Ministério da Saúde — Portal de Dados Abertos do SUS / PNI (arquivos mensais CSV)', resources: results })
 })
 
+
+app.get('/api/sources/pni/official-reports', async (_req, res) => {
+  const reports = [
+    {
+      id: 'doses-monthly',
+      title: 'SI-PNI — Consolidado de doses aplicadas',
+      url: 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf',
+      granularity: 'UF e município, com totalização mensal',
+      filters: ['UF', 'município', 'ano', 'estratégia', 'produto', 'dose'],
+      automatedIntegration: false
+    },
+    {
+      id: 'coverage-influenza',
+      title: 'SI-PNI — Cobertura vacinal da campanha de influenza',
+      url: 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/coberturaVacinalCampanhaInfluenza.jsf',
+      granularity: 'Estado, regional e município conforme filtros do relatório',
+      filters: ['região', 'UF', 'município'],
+      automatedIntegration: false
+    },
+    {
+      id: 'tabnet-coverage',
+      title: 'DATASUS Tabnet — Cobertura vacinal',
+      url: 'https://datasus.saude.gov.br/informacoes-de-saude-tabnet/',
+      granularity: 'Município, UF, região e Brasil',
+      filters: ['imunobiológico', 'período', 'território'],
+      automatedIntegration: false
+    }
+  ]
+  const checked = await Promise.all(reports.map(async report => {
+    try {
+      const response = await fetch(report.url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(10000) })
+      return { ...report, reachable: response.ok, httpStatus: response.status, checkedAt: new Date().toISOString() }
+    } catch (error) {
+      return { ...report, reachable: false, error: error.cause?.code || error.message, checkedAt: new Date().toISOString() }
+    }
+  }))
+  res.json({
+    status: 'ok',
+    source: 'Ministério da Saúde / DATASUS',
+    note: 'Relatórios públicos confirmados como fontes agregadas. A consulta automatizada ainda depende de validar o protocolo de submissão dos formulários JSF/Tabnet; nenhum total é estimado.',
+    reports: checked
+  })
+})
+
 app.get('/api/sources/connectivity', async (_req, res) => {
   const probes = [
     { name: 'demas-api', url: officialBase + '/' },
     { name: 'demas-legacy-root', url: 'https://covid-insumos.saude.gov.br/' },
     { name: 'demas-legacy-pni-2026', url: 'https://covid-insumos.saude.gov.br/vacinacao/doses-aplicadas-pni-2026' },
+    { name: 'sipni-doses-mensais', url: 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf' },
+    { name: 'sipni-cobertura-influenza', url: 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/coberturaVacinalCampanhaInfluenza.jsf' },
     { name: 'portal-ckan-dengue', url: 'https://dadosabertos.saude.gov.br/api/3/action/package_show?id=arboviroses-dengue' },
     { name: 'sinan-zika-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip' },
     { name: 'sinan-dengue-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/parquet/DENGBR26.parquet.zip' },
