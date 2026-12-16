@@ -106,6 +106,17 @@ export default function App() {
           <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Quando disponível na fonte" icon={Syringe}/>
           <Metric label="Municípios com registros" value={summary?.totals?.municipalities ?? '—'} detail="Com notificações no recorte" icon={MapPin}/>
         </div>
+        <section className="content-card vaccination-notice">
+          <div>
+            <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES</span>
+            <h2>Dados de vacinação em integração</h2>
+            <p>Os arquivos públicos mensais de doses aplicadas estão disponíveis, mas os ZIPs de 2025 e 2026 variam aproximadamente de 0,7 GB a 4,9 GB cada. A API anual do Ministério da Saúde também está indisponível para conexão no ambiente do projeto. Para evitar números incompletos ou estimados, as doses ainda não são somadas aos indicadores.</p>
+            <div className="vaccination-links">
+              <a href="https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html" target="_blank" rel="noreferrer">Painel oficial de cobertura vacinal ↗</a>
+              <a href="https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/" target="_blank" rel="noreferrer">Imunizações no DATASUS ↗</a>
+            </div>
+          </div>
+        </section>
         <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">{summary?.status === 'ok' ? 'SINAN · atualizado em 28/11/2026' : 'Aguardando consulta'}</span></div>
           {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Selecione os filtros e clique em “Consultar dados” para carregar a série mensal oficial.</p></div>}
         </section>
