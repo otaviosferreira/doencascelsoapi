@@ -157,7 +157,10 @@ async function loadSinanAggregate(disease, year) {
       if (String(row.NDUPLIC_N || '') === '2') { duplicate += 1; return }
       const classification = String(row.CLASSI_FIN ?? '').trim()
       const isDiscarded = disease === 'zika' ? classification === '2' : classification === '5'
-      if (isDiscarded) { discarded += 1; return }
+      const isOtherArbovirus = disease === 'dengue'
+        ? classification === '13'
+        : disease === 'chikungunya' && ['10','11','12'].includes(classification)
+      if (isDiscarded || isOtherArbovirus) { discarded += 1; return }
 
       const stateCode = String(row.SG_UF || '').padStart(2, '0')
       if (!ibgeCodeToUf[stateCode]) return
