@@ -97,6 +97,29 @@ app.get('/api/territories/municipalities', async (req, res) => {
 })
 
 // Catálogo baseado nas operações publicadas na documentação Swagger do DEMAS.
+app.get('/api/sources/connectivity', async (_req, res) => {
+  const probes = [
+    { name: 'demas-api', url: officialBase + '/' },
+    { name: 'portal-ckan-dengue', url: 'https://dadosabertos.saude.gov.br/api/3/action/package_show?id=arboviroses-dengue' },
+    { name: 'sinan-zika-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip' }
+  ]
+  const results = await Promise.all(probes.map(async probe => {
+    try {
+      const response = await fetch(probe.url, { method: 'HEAD', signal: AbortSignal.timeout(10000) })
+      return {
+        name: probe.name,
+        status: response.status,
+        ok: response.ok,
+        contentType: response.headers.get('content-type'),
+        contentLength: response.headers.get('content-length')
+      }
+    } catch (error) {
+      return { name: probe.name, ok: false, error: error.cause?.code || error.message }
+    }
+  }))
+  res.json({ status: 'ok', checkedAt: new Date().toISOString(), results })
+})
+
 app.get('/api/sources/catalog', (_req, res) => res.json({
   source: 'Ministério da Saúde — DEMAS / API de Dados Abertos',
   documentation: officialBase,
