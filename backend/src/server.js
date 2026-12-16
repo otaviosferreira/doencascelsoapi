@@ -910,53 +910,80 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
     if (!stateFiles.length) {
       return res.status(404).json({ status: 'partition_file_missing', message: 'Nenhum arquivo Parquet foi encontrado para a UF nesse mês.', partitionKey, state })
     }
-    const fileEntry = stateFiles[0]
-    const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
-    const { asyncBufferFromUrl, parquetMetadataAsync, parquetSchema, parquetReadObjects } = await import('hyparquet')
-    const file = await asyncBufferFromUrl({ url: fileUrl })
-    const metadata = await parquetMetadataAsync(file)
-    const schema = parquetSchema(metadata)
-    const columns = schema.children.map(child => child.element.name)
+
+    const { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } = await import('hyparquet')
+    const { compressors } = await import('hyparquet-compressors')
     const candidates = [
       'co_documento','co_troca_documento','st_documento','dt_deletado_rnds','dt_deleted',
       'dt_vacina','co_municipio_paciente','sg_uf_paciente'
     ]
-    const selectedColumns = candidates.filter(name => columns.includes(name))
-    const { compressors } = await import('hyparquet-compressors')
-    const rows = await parquetReadObjects({ file, columns: selectedColumns, compressors })
     const statusCounts = {}
+    const patientStateCounts = {}
     const documentIds = new Set()
+    let parquetRows = 0
     let duplicateDocumentIds = 0
     let replacementLinks = 0
     let deletedTimestamps = 0
     let missingResidenceMunicipality = 0
     let missingResidenceState = 0
     let missingVaccinationDate = 0
-    for (const row of rows) {
-      const status = String(row.st_documento ?? '(ausente)').trim().toLowerCase()
-      statusCounts[status] = (statusCounts[status] || 0) + 1
-      const documentId = String(row.co_documento ?? '').trim()
-      if (documentId) {
-        if (documentIds.has(documentId)) duplicateDocumentIds += 1
-        else documentIds.add(documentId)
+    let residenceMatchesFacilityState = 0
+    let residenceDiffersFromFacilityState = 0
+    let availableFields = null
+    const fileSamples = []
+
+    for (const fileEntry of stateFiles) {
+      const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+      const file = await asyncBufferFromUrl({ url: fileUrl })
+      const metadata = await parquetMetadataAsync(file)
+      if (!availableFields) {
+        const { parquetSchema } = await import('hyparquet')
+        const schema = parquetSchema(metadata)
+        availableFields = schema.children.map(child => child.element.name)
       }
-      if (String(row.co_troca_documento ?? '').trim()) replacementLinks += 1
-      if (String(row.dt_deletado_rnds ?? row.dt_deleted ?? '').trim()) deletedTimestamps += 1
-      if (!String(row.co_municipio_paciente ?? '').trim()) missingResidenceMunicipality += 1
-      if (!String(row.sg_uf_paciente ?? '').trim()) missingResidenceState += 1
-      if (!String(row.dt_vacina ?? '').trim()) missingVaccinationDate += 1
+      const selectedColumns = candidates.filter(name => availableFields.includes(name))
+      const rows = await parquetReadObjects({ file, columns: selectedColumns, compressors })
+      parquetRows += rows.length
+
+      for (const row of rows) {
+        const status = String(row.st_documento ?? '(ausente)').trim().toLowerCase()
+        statusCounts[status] = (statusCounts[status] || 0) + 1
+        const documentId = String(row.co_documento ?? '').trim()
+        if (documentId) {
+          if (documentIds.has(documentId)) duplicateDocumentIds += 1
+          else documentIds.add(documentId)
+        }
+        if (String(row.co_troca_documento ?? '').trim()) replacementLinks += 1
+        if (String(row.dt_deletado_rnds ?? row.dt_deleted ?? '').trim()) deletedTimestamps += 1
+        if (!String(row.co_municipio_paciente ?? '').trim()) missingResidenceMunicipality += 1
+        if (!String(row.sg_uf_paciente ?? '').trim()) missingResidenceState += 1
+        if (!String(row.dt_vacina ?? '').trim()) missingVaccinationDate += 1
+        const patientUF = String(row.sg_uf_paciente ?? '').trim().toUpperCase()
+        if (patientUF) {
+          patientStateCounts[patientUF] = (patientStateCounts[patientUF] || 0) + 1
+          if (patientUF === state) residenceMatchesFacilityState += 1
+          else residenceDiffersFromFacilityState += 1
+        }
+      }
+      if (fileSamples.length < 3) {
+        fileSamples.push({
+          path: fileEntry.path,
+          rows: Number(metadata.num_rows),
+          sizeBytes: fileEntry.size_bytes ?? null,
+          sha256: fileEntry.sha256 ?? null
+        })
+      }
     }
+
     res.json({
       status: 'ok',
-      scope: 'one Parquet file only; this is a quality sample, not a monthly or annual total',
+      scope: 'all Parquet files in one month and one establishment-state partition; quality counts only, not annual totals',
       year,
       month: requestedMonth,
-      state,
+      establishmentState: state,
       sample: {
-        parquetRows: rows.length,
-        fileUrl,
-        fileSizeBytes: fileEntry.size_bytes ?? null,
-        sha256: fileEntry.sha256 ?? null,
+        parquetFileCount: stateFiles.length,
+        parquetRows,
         duplicateDocumentIds,
         uniqueDocumentIds: documentIds.size,
         replacementLinks,
@@ -964,19 +991,23 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
         missingResidenceMunicipality,
         missingResidenceState,
         missingVaccinationDate,
-        documentStatusCounts: statusCounts
+        documentStatusCounts: statusCounts,
+        patientStateCounts,
+        residenceMatchesFacilityState,
+        residenceDiffersFromFacilityState
       },
       fields: {
-        residenceMunicipality: columns.includes('co_municipio_paciente'),
-        residenceState: columns.includes('sg_uf_paciente'),
-        facilityMunicipality: columns.includes('co_municipio_estabelecimento'),
-        facilityState: columns.includes('sg_uf_estabelecimento'),
-        documentStatus: columns.includes('st_documento'),
-        replacementLink: columns.includes('co_troca_documento'),
-        deletionTimestamp: columns.includes('dt_deletado_rnds') || columns.includes('dt_deleted')
+        residenceMunicipality: availableFields?.includes('co_municipio_paciente') || false,
+        residenceState: availableFields?.includes('sg_uf_paciente') || false,
+        facilityMunicipality: availableFields?.includes('co_municipio_estabelecimento') || false,
+        facilityState: availableFields?.includes('sg_uf_estabelecimento') || false,
+        documentStatus: availableFields?.includes('st_documento') || false,
+        replacementLink: availableFields?.includes('co_troca_documento') || false,
+        deletionTimestamp: availableFields?.includes('dt_deletado_rnds') || availableFields?.includes('dt_deleted') || false
       },
+      fileSamples,
       officialDictionary: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/dbbni/Dicionario_tb_ria_rotina.pdf',
-      methodology: 'O dicionário oficial define st_documento como status que informa se o documento foi substituído/alterado ou é registro final. A regra de inclusão ainda precisa ser confirmada para todos os status antes de publicar totais.',
+      methodology: 'O dicionário oficial define st_documento como status que informa se o documento foi substituído/alterado ou é um registro final. O resumo da qualidade percorre todos os arquivos Parquet de um mês e uma UF de estabelecimento, sem retornar dados individuais.',
       checkedAt: new Date().toISOString()
     })
   } catch (error) {
