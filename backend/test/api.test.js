@@ -115,3 +115,11 @@ test('documentação Swagger do DEMAS fornece metadados das rotas', { timeout: 3
   assert.ok(body.operations.some(item => item.key === 'dengue' && item.availableInSwagger))
   console.log('DEMAS_METADATA_FOR_MAPPING=' + JSON.stringify(body.operations))
 })
+
+test('carrega o mapa oficial das unidades federativas do Brasil', { timeout: 30000 }, async () => {
+  const response = await fetch(baseUrl + '/api/territories/map')
+  const body = await response.json()
+  assert.equal(response.status, 200, body.message || body.detail || 'Falha ao consultar malha nacional do IBGE')
+  assert.equal(body.data?.type, 'FeatureCollection')
+  assert.ok(body.data.features.length >= 27)
+})
