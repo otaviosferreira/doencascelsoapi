@@ -126,7 +126,7 @@ async function inspectSinanParquet(disease) {
     parquetBytes: bytes.byteLength,
     rowCount: Number(metadata.num_rows),
     columns: (schema.children || []).map(column => column.element?.name).filter(Boolean),
-    sample
+    sample: JSON.parse(JSON.stringify(sample, (_key, value) => typeof value === 'bigint' ? value.toString() : value))
   }
 }
 
