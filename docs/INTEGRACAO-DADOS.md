@@ -22,6 +22,8 @@ A documentação Swagger do DEMAS lista recursos para:
 - Rotas de consulta das doses do PNI em `GET /api/sources/vaccination/:year`.
 - Respostas de erro padronizadas quando a fonte oficial estiver indisponível.
 - Consulta de municípios pelo IBGE com código oficial e nome.
+- Endpoint `GET /api/territories/map` que entrega GeoJSON oficial do IBGE: mapa nacional por UF e mapa municipal da UF selecionada.
+- Componente React `MapPanel` com seleção de estado e município diretamente no mapa, além dos seletores convencionais.
 
 ## Limitação que ainda precisa ser resolvida
 
