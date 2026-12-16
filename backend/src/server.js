@@ -762,6 +762,123 @@ app.get('/api/vaccination/historical', async (req, res) => {
   }
 })
 
+app.get('/api/sources/pni/microdata-schema', async (req, res) => {
+  const year = Number(req.query.year || 2026)
+  const state = String(req.query.state || 'BA').toUpperCase()
+  const requestedMonth = req.query.month ? String(req.query.month).padStart(2, '0') : null
+
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) {
+    return res.status(400).json({ status: 'error', message: 'O diagnóstico de microdados aceita anos entre 2020 e 2026.' })
+  }
+  if (!Object.hasOwn(ibgeStateCodes, state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  if (requestedMonth && !/^(0[1-9]|1[0-2])$/.test(requestedMonth)) {
+    return res.status(400).json({ status: 'error', message: 'Informe um mês entre 01 e 12.' })
+  }
+
+  const manifestUrl = 'https://data.sidneybissoli.com/sipni/manifest.json'
+  try {
+    const response = await fetch(manifestUrl, { signal: AbortSignal.timeout(20000) })
+    if (!response.ok) throw new Error('Manifesto SI-PNI respondeu HTTP ' + response.status)
+    const manifest = await response.json()
+    const yearPartitions = Object.keys(manifest.partitions || {})
+      .filter(key => key.startsWith(String(year) + '-'))
+      .sort()
+    const availableMonths = yearPartitions.map(key => key.slice(5, 7))
+    const partitionKey = requestedMonth ? String(year) + '-' + requestedMonth : yearPartitions.at(-1)
+    const partition = partitionKey ? manifest.partitions?.[partitionKey] : null
+    if (!partition) {
+      return res.status(404).json({
+        status: 'not_found',
+        message: 'Não existe partição publicada para o ano/mês solicitado.',
+        year,
+        state,
+        availableMonths
+      })
+    }
+    const outputFiles = Array.isArray(partition.output_files) ? partition.output_files : []
+    const stateFiles = outputFiles.filter(item =>
+      typeof item?.path === 'string' &&
+      item.path.includes('/ano=' + year + '/mes=' + partitionKey.slice(5) + '/uf=' + state + '/') &&
+      item.path.toLowerCase().endsWith('.parquet')
+    )
+    if (!stateFiles.length) {
+      return res.status(404).json({
+        status: 'partition_file_missing',
+        message: 'O manifesto não lista arquivo Parquet para a UF neste mês.',
+        year,
+        month: partitionKey.slice(5),
+        state,
+        availableMonths,
+        monthlyRecords: partition.total_records ?? null
+      })
+    }
+    const fileEntry = stateFiles[0]
+    const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+    const { asyncBufferFromUrl, parquetMetadataAsync, parquetSchema } = await import('hyparquet')
+    const file = await asyncBufferFromUrl({ url: fileUrl })
+    const metadata = await parquetMetadataAsync(file)
+    const schema = parquetSchema(metadata)
+    const columns = schema.children.map(child => child.element.name)
+    const residenceMunicipalityCandidates = ['co_municipio_paciente', 'co_municipio_residencia', 'co_municipio_ibge', 'co_municipio_residencia_paciente']
+    const residenceStateCandidates = ['sg_uf_paciente', 'sg_uf_residencia', 'sg_uf_paciente_residencia']
+    const establishmentMunicipalityCandidates = ['co_municipio_estabelecimento']
+    const establishmentStateCandidates = ['sg_uf_estabelecimento']
+    const hasAny = names => names.filter(name => columns.includes(name))
+    res.json({
+      status: 'ok',
+      automatedIntegration: false,
+      dataset: 'SI-PNI microdados de vacinação de rotina',
+      year,
+      month: partitionKey.slice(5),
+      state,
+      availableMonths,
+      partition: {
+        key: partitionKey,
+        monthlyRecordCount: partition.total_records ?? null,
+        processingTimestamp: partition.processing_timestamp ?? null,
+        sourceUrl: partition.source_url ?? null,
+        sourceHash: partition.source_hash_md5 ?? null,
+        fileCountForState: stateFiles.length
+      },
+      sampleFile: {
+        url: fileUrl,
+        sizeBytes: fileEntry.size_bytes ?? null,
+        sha256: fileEntry.sha256 ?? null,
+        rows: Number(metadata.num_rows)
+      },
+      schema: {
+        columnCount: columns.length,
+        columns,
+        vaccinationDate: columns.includes('dt_vacina') ? 'dt_vacina' : null,
+        vaccineCode: columns.includes('co_vacina') ? 'co_vacina' : null,
+        vaccineName: columns.includes('ds_vacina') ? 'ds_vacina' : null,
+        doseCode: columns.includes('co_dose_vacina') ? 'co_dose_vacina' : null,
+        doseName: columns.includes('ds_dose_vacina') ? 'ds_dose_vacina' : null,
+        residenceMunicipalityFields: hasAny(residenceMunicipalityCandidates),
+        residenceStateFields: hasAny(residenceStateCandidates),
+        establishmentMunicipalityFields: hasAny(establishmentMunicipalityCandidates),
+        establishmentStateFields: hasAny(establishmentStateCandidates)
+      },
+      provenance: {
+        provider: 'healthbr-data — espelho comunitário',
+        officialOrigin: 'Ministério da Saúde / OpenDATASUS (JSON SI-PNI)',
+        license: 'CC-BY-4.0',
+        repository: 'https://github.com/SidneyBissoli/healthbr-data',
+        note: 'Somente metadados de schema são retornados; nenhum registro individual é exposto. A integração ainda exige confirmar o campo de residência no dicionário oficial e validar regras de deduplicação.'
+      },
+      checkedAt: new Date().toISOString()
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível inspecionar o schema dos microdados SI-PNI.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
