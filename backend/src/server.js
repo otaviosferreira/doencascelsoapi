@@ -879,6 +879,114 @@ app.get('/api/sources/pni/microdata-schema', async (req, res) => {
   }
 })
 
+app.get('/api/sources/pni/microdata-quality', async (req, res) => {
+  const year = Number(req.query.year || 2026)
+  const state = String(req.query.state || 'BA').toUpperCase()
+  const requestedMonth = req.query.month ? String(req.query.month).padStart(2, '0') : '12'
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) {
+    return res.status(400).json({ status: 'error', message: 'O diagnóstico aceita anos entre 2020 e 2026.' })
+  }
+  if (!Object.hasOwn(ibgeStateCodes, state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  if (!/^(0[1-9]|1[0-2])$/.test(requestedMonth)) {
+    return res.status(400).json({ status: 'error', message: 'Informe um mês entre 01 e 12.' })
+  }
+  const partitionKey = String(year) + '-' + requestedMonth
+  try {
+    const response = await fetch('https://data.sidneybissoli.com/sipni/manifest.json', { signal: AbortSignal.timeout(20000) })
+    if (!response.ok) throw new Error('Manifesto SI-PNI respondeu HTTP ' + response.status)
+    const manifest = await response.json()
+    const partition = manifest.partitions?.[partitionKey]
+    if (!partition) {
+      return res.status(404).json({ status: 'not_found', message: 'Partição mensal não encontrada.', partitionKey })
+    }
+    const outputFiles = Array.isArray(partition.output_files) ? partition.output_files : []
+    const stateFiles = outputFiles.filter(item =>
+      typeof item?.path === 'string' &&
+      item.path.includes('/ano=' + year + '/mes=' + requestedMonth + '/uf=' + state + '/') &&
+      item.path.toLowerCase().endsWith('.parquet')
+    )
+    if (!stateFiles.length) {
+      return res.status(404).json({ status: 'partition_file_missing', message: 'Nenhum arquivo Parquet foi encontrado para a UF nesse mês.', partitionKey, state })
+    }
+    const fileEntry = stateFiles[0]
+    const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+    const { asyncBufferFromUrl, parquetMetadataAsync, parquetSchema, parquetReadObjects } = await import('hyparquet')
+    const file = await asyncBufferFromUrl({ url: fileUrl })
+    const metadata = await parquetMetadataAsync(file)
+    const schema = parquetSchema(metadata)
+    const columns = schema.children.map(child => child.element.name)
+    const candidates = [
+      'co_documento','co_troca_documento','st_documento','dt_deletado_rnds','dt_deleted',
+      'dt_vacina','co_municipio_paciente','sg_uf_paciente'
+    ]
+    const selectedColumns = candidates.filter(name => columns.includes(name))
+    const rows = await parquetReadObjects({ file, columns: selectedColumns })
+    const statusCounts = {}
+    const documentIds = new Set()
+    let duplicateDocumentIds = 0
+    let replacementLinks = 0
+    let deletedTimestamps = 0
+    let missingResidenceMunicipality = 0
+    let missingResidenceState = 0
+    let missingVaccinationDate = 0
+    for (const row of rows) {
+      const status = String(row.st_documento ?? '(ausente)').trim().toLowerCase()
+      statusCounts[status] = (statusCounts[status] || 0) + 1
+      const documentId = String(row.co_documento ?? '').trim()
+      if (documentId) {
+        if (documentIds.has(documentId)) duplicateDocumentIds += 1
+        else documentIds.add(documentId)
+      }
+      if (String(row.co_troca_documento ?? '').trim()) replacementLinks += 1
+      if (String(row.dt_deletado_rnds ?? row.dt_deleted ?? '').trim()) deletedTimestamps += 1
+      if (!String(row.co_municipio_paciente ?? '').trim()) missingResidenceMunicipality += 1
+      if (!String(row.sg_uf_paciente ?? '').trim()) missingResidenceState += 1
+      if (!String(row.dt_vacina ?? '').trim()) missingVaccinationDate += 1
+    }
+    res.json({
+      status: 'ok',
+      scope: 'one Parquet file only; this is a quality sample, not a monthly or annual total',
+      year,
+      month: requestedMonth,
+      state,
+      sample: {
+        parquetRows: rows.length,
+        fileUrl,
+        fileSizeBytes: fileEntry.size_bytes ?? null,
+        sha256: fileEntry.sha256 ?? null,
+        duplicateDocumentIds,
+        uniqueDocumentIds: documentIds.size,
+        replacementLinks,
+        deletedTimestamps,
+        missingResidenceMunicipality,
+        missingResidenceState,
+        missingVaccinationDate,
+        documentStatusCounts: statusCounts
+      },
+      fields: {
+        residenceMunicipality: columns.includes('co_municipio_paciente'),
+        residenceState: columns.includes('sg_uf_paciente'),
+        facilityMunicipality: columns.includes('co_municipio_estabelecimento'),
+        facilityState: columns.includes('sg_uf_estabelecimento'),
+        documentStatus: columns.includes('st_documento'),
+        replacementLink: columns.includes('co_troca_documento'),
+        deletionTimestamp: columns.includes('dt_deletado_rnds') || columns.includes('dt_deleted')
+      },
+      officialDictionary: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/dbbni/Dicionario_tb_ria_rotina.pdf',
+      methodology: 'O dicionário oficial define st_documento como status que informa se o documento foi substituído/alterado ou é registro final. A regra de inclusão ainda precisa ser confirmada para todos os status antes de publicar totais.',
+      checkedAt: new Date().toISOString()
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível avaliar a qualidade da amostra de microdados SI-PNI.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
