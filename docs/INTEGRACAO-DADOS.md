@@ -72,3 +72,33 @@ O Ministério da Saúde confirma que os relatórios públicos do Tabnet apresent
 - DATASUS Tabnet: https://datasus.saude.gov.br/informacoes-de-saude-tabnet/
 
 **Status técnico:** as páginas oficiais são identificadas e a rota `GET /api/sources/pni/official-reports` verifica sua disponibilidade HTTP. A extração automatizada ainda não foi ativada: os formulários SI-PNI usam fluxo JSF e a consulta Tabnet precisa de parâmetros de tabulação confirmados. A resposta informa explicitamente `automatedIntegration: false` para não confundir a disponibilidade do relatório com dados já importados no Saúde em Dados. O indicador `vaccinations` permanece `null` até a validação do retorno e da metodologia.
+
+
+### Retomada dos testes de produção — 16/12/2026
+
+Rotas testadas no domínio publicado:
+
+- `GET /api/health`: HTTP 200.
+- `GET /api/territories/states`: HTTP 200; lista de UFs.
+- `GET /api/territories/municipalities?state=BA`: HTTP 200; municípios da Bahia.
+- `GET /api/territories/map?state=BA`: HTTP 200; geometria territorial.
+- `GET /api/indicators?state=BA&disease=Dengue&year=2025`: HTTP 200; 64.980 casos e 46 óbitos, com 26 óbitos em investigação.
+- `GET /api/indicators?state=BA&municipality=2927408&disease=Dengue&year=2025`: HTTP 200; 7.097 casos e 6 óbitos para o município consultado.
+- `GET /api/indicators?state=BA&disease=Chikungunya&year=2025`: HTTP 200.
+- `GET /api/indicators?state=BA&disease=Zika&year=2025`: HTTP 200.
+- `GET /api/compare?type=state&a=BA&b=SP&disease=Dengue&year=2025`: HTTP 200; comparação retornada para BA e SP.
+- `GET /api/sources/pni/resources?year=2026`: HTTP 200; 12/12 arquivos mensais PNI disponíveis. Os arquivos têm tamanhos da ordem de centenas de MB a vários GB.
+- `GET /api/sources/pni/official-reports`: HTTP 200; Tabnet e relatório de cobertura de influenza acessíveis no teste; relatório de doses mensais apresentou timeout.
+- `GET /api/sources/pni/sipni-form`: rota diagnóstica responde, mas a conexão de saída do Render para o SI-PNI expirou por timeout.
+
+Observação: as rotas territoriais corretas usam o prefixo `/api/territories/*`; `/api/states` e `/api/municipalities` não existem e retornam 404. Os testes de indicadores e território passaram nas rotas corretas.
+
+### Conclusão técnica sobre vacinação
+
+A página de transparência ativa do Ministério da Saúde confirma que o Tabnet publica indicadores agregados e anonimizados por município, UF, região e Brasil, e que o OpenDataSUS também disponibiliza registros individuais anonimizados em CSV/API. Fonte: https://www.gov.br/saude/pt-br/acesso-a-informacao/sic/dados-em-transparencia-ativa/svsa/vacinacao/vacinacao
+
+O formulário SI-PNI de doses aplicadas apresenta filtros por UF, município, ano, estratégia, produto e dose, com totalização mensal. A página foi indexada publicamente, mas o Render não conseguiu estabelecer conexão estável durante os testes. Fonte: https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf
+
+O DATASUS alerta que os dados de cobertura e doses aplicadas estão em fase de revisão. Por isso, não se deve tratar a consulta como uma série definitiva sem indicar a data de extração e as ressalvas metodológicas. Fonte: https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/
+
+**Decisão:** não implementar scraping não confiável nem somar arquivos gigantes em memória no Render Free. Manter vacinação como `null` no painel, disponibilizar os relatórios oficiais e priorizar uma ingestão controlada (arquivo agregado exportado pelo SI-PNI/Tabnet ou pipeline externo com armazenamento e processamento adequados), com validação de município, imunobiológico, dose, período e data de carga antes de liberar os indicadores.
