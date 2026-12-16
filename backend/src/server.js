@@ -256,7 +256,7 @@ async function inspectSinanParquet(disease, year = 2026) {
 app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
   const disease = String(req.params.disease || '').toLowerCase()
   const year = Number(req.query.year || 2026)
-  if (!sinanParquetUrl(disease, year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Agravo ou ano fora do catálogo SINAN (2025–2026).' })
+  if (!sinanParquetUrl(disease, year) || year !== 2026) return res.status(400).json({ status: 'error', message: 'Agravo disponível atualmente: ano de 2026.' })
   try {
     const data = await inspectSinanParquet(disease, year)
     res.json({ status: 'ok', disease, year, data })
@@ -374,7 +374,7 @@ app.get('/api/indicators', async (req, res) => {
   const year = Number(req.query.year || 2026)
   if (!states.some(([code]) => code === state)) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
   if (municipality && municipality.length !== 6 && municipality.length !== 7) return res.status(400).json({ status: 'error', message: 'O município deve ser enviado com o código IBGE de 6 ou 7 dígitos.' })
-  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2025–2026).' })
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano disponível atualmente: 2026.' })
 
   const diseaseMap = {
     'Todas as doenças': ['dengue','chikungunya','zika'],
