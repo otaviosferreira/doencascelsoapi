@@ -45,7 +45,7 @@ export default function App() {
       const response = await fetch(API + '/indicators?' + params)
       const result = await response.json()
       setSummary(result)
-      setMessage(result.message || 'Consulta concluída.')
+      setMessage(result.message || (response.ok ? 'Consulta concluída.' : 'A consulta não foi concluída.'))
     } catch {
       setMessage('Não foi possível consultar o backend. Verifique se a API está publicada e configurada.')
     } finally { setLoading(false) }
@@ -86,14 +86,15 @@ export default function App() {
       </section>
 
       {tab === 'visao-geral' ? <>
+        {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>As rotas oficiais foram identificadas. A consolidação só será ativada após validar no Swagger os filtros e os campos retornados pela fonte.</small></section>}
         <div className="metrics-grid">
           <Metric label="Casos registrados" value={summary?.totals?.cases ?? '—'} detail="No recorte selecionado" icon={Activity}/>
           <Metric label="Óbitos registrados" value={summary?.totals?.deaths ?? '—'} detail="No recorte selecionado" icon={Activity}/>
           <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Quando disponível na fonte" icon={Syringe}/>
           <Metric label="Municípios no recorte" value={summary?.totals?.municipalities ?? '—'} detail="Cobertura territorial" icon={MapPin}/>
         </div>
-        <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">Dados consultados</span></div>
-          {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Os gráficos serão preenchidos quando a fonte oficial retornar registros válidos.</p></div>}
+        <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">Aguardando integração validada</span></div>
+          {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Os gráficos serão preenchidos após a validação do mapeamento dos campos oficiais.</p></div>}
         </section>
       </> : <section className="content-card compare-card"><div className="card-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Compare estados</h2><p>Selecione dois estados para consultar os mesmos indicadores lado a lado.</p></div></div><div className="compare-controls"><label>Primeiro estado<select value={comparison.a} onChange={e=>setComparison({...comparison,a:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><div className="versus">VS</div><label>Segundo estado<select value={comparison.b} onChange={e=>setComparison({...comparison,b:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><button className="primary-button" onClick={compare}>Comparar</button></div>{compareData && <pre className="result-json">{JSON.stringify(compareData,null,2)}</pre>}</section>}
       <footer className="status-footer"><span className="status-dot"/>{message}<span className="footer-right">Saúde em Dados · Brasil</span></footer>
