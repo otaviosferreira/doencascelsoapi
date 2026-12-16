@@ -266,6 +266,37 @@ app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
   }
 })
 
+const pniMonthNames = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
+function pniCsvZipUrl(year, month) {
+  const monthName = pniMonthNames[month - 1]
+  return 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/PNI/csv/vacinacao_' + monthName + '_' + year + '_csv.zip'
+}
+
+app.get('/api/sources/pni/resources', async (req, res) => {
+  const year = Number(req.query.year || 2026)
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) {
+    return res.status(400).json({ status: 'error', message: 'Ano fora do catálogo PNI (2020–2026).' })
+  }
+  const results = await Promise.all(pniMonthNames.map(async (name, index) => {
+    const url = pniCsvZipUrl(year, index + 1)
+    try {
+      const response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(12000) })
+      return {
+        month: index + 1,
+        monthName: name,
+        url,
+        available: response.ok,
+        status: response.status,
+        contentLength: Number(response.headers.get('content-length') || 0) || null,
+        lastModified: response.headers.get('last-modified')
+      }
+    } catch (error) {
+      return { month: index + 1, monthName: name, url, available: false, error: error.cause?.code || error.message }
+    }
+  }))
+  res.json({ status: 'ok', year, source: 'Ministério da Saúde — Portal de Dados Abertos do SUS / PNI (arquivos mensais CSV)', resources: results })
+})
+
 app.get('/api/sources/connectivity', async (_req, res) => {
   const probes = [
     { name: 'demas-api', url: officialBase + '/' },
