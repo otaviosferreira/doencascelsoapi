@@ -110,10 +110,11 @@ export default function App() {
           <div>
             <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES</span>
             <h2>Dados de vacinação em integração</h2>
-            <p>Os arquivos públicos mensais de doses aplicadas estão disponíveis, mas os ZIPs de 2025 e 2026 variam aproximadamente de 0,7 GB a 4,9 GB cada. A API anual do Ministério da Saúde também está indisponível para conexão no ambiente do projeto. Para evitar números incompletos ou estimados, as doses ainda não são somadas aos indicadores.</p>
+            <p>O Ministério da Saúde disponibiliza relatórios agregados por município e estado. O relatório SI-PNI permite filtrar UF, município, ano, estratégia, produto e dose, com totalização mensal. Estamos validando a automatização da consulta desses formulários oficiais; até concluir essa etapa, o painel não apresenta totais de vacinação incompletos ou estimados.</p>
             <div className="vaccination-links">
+              <a href="https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf" target="_blank" rel="noreferrer">SI-PNI: doses aplicadas por mês e município ↗</a>
               <a href="https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html" target="_blank" rel="noreferrer">Painel oficial de cobertura vacinal ↗</a>
-              <a href="https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/" target="_blank" rel="noreferrer">Imunizações no DATASUS ↗</a>
+              <a href="https://datasus.saude.gov.br/informacoes-de-saude-tabnet/" target="_blank" rel="noreferrer">DATASUS Tabnet: cobertura vacinal ↗</a>
             </div>
           </div>
         </section>
