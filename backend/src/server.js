@@ -469,6 +469,279 @@ app.get('/api/sources/pni/sample', async (req, res) => {
   }
 })
 
+
+const pniHistoricalCache = new Map()
+const pniDictionary = JSON.parse(
+  await (await import('node:fs/promises')).readFile(
+    new URL('./data/sipni-dictionary.json', import.meta.url),
+    'utf8'
+  )
+)
+
+function pniMunicipalityCode(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (digits.length === 7) return digits.slice(0, 6)
+  if (digits.length === 6) return digits
+  return null
+}
+
+function pniNumber(value) {
+  if (value == null || value === '') return 0
+  const parsed = Number(String(value).trim().replace(',', '.'))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function pniLabel(dictionary, code, fallbackPrefix) {
+  const key = String(code ?? '').trim()
+  return dictionary[key] || (key ? fallbackPrefix + ' ' + key : 'Não informado')
+}
+
+async function loadPniHistoricalPartition(dataset, year, state) {
+  const cacheKey = [dataset, year, state].join(':')
+  if (pniHistoricalCache.has(cacheKey)) return pniHistoricalCache.get(cacheKey)
+  const task = (async () => {
+    const prefix = dataset === 'doses' ? 'sipni/agregados/doses' : 'sipni/agregados/cobertura'
+    const manifestUrl = 'https://data.sidneybissoli.com/' + prefix + '/manifest.json'
+    const manifestResponse = await fetch(manifestUrl, { signal: AbortSignal.timeout(15000) })
+    if (!manifestResponse.ok) throw new Error('Manifesto SI-PNI respondeu HTTP ' + manifestResponse.status)
+    const manifest = await manifestResponse.json()
+    const partitionKey = year + '-' + state
+    const partition = manifest.partitions?.[partitionKey]
+    if (!partition) throw new Error('Partição histórica não encontrada: ' + partitionKey)
+    const fileEntry = (Array.isArray(partition.output_files) ? partition.output_files : [])
+      .find(item => item?.path?.endsWith('.parquet'))
+    if (!fileEntry) throw new Error('Manifesto sem arquivo Parquet para ' + partitionKey)
+    const fileUrl = 'https://data.sidneybissoli.com/' + fileEntry.path
+    const { asyncBufferFromUrl, parquetMetadataAsync, parquetSchema, parquetReadObjects } = await import('hyparquet')
+    const file = await asyncBufferFromUrl({ url: fileUrl })
+    const metadata = await parquetMetadataAsync(file)
+    const schema = parquetSchema(metadata)
+    const columns = schema.children.map(child => child.element.name)
+    const requested = dataset === 'doses'
+      ? ['MUNIC', 'IMUNO', 'QT_DOSE', 'DOSE', 'FX_ETARIA', 'ANOMES', 'MES']
+      : ['MUNIC', 'IMUNO', 'QT_DOSE', 'POP', 'COBERT', 'COB', 'DOSE', 'FX_ETARIA']
+    const selectedColumns = requested.filter(name => columns.includes(name))
+    const rows = await parquetReadObjects({ file, columns: selectedColumns })
+    return {
+      rows,
+      columns,
+      partition,
+      partitionKey,
+      file: fileEntry,
+      fileUrl,
+      rowCount: Number(metadata.num_rows),
+      source: partition.source_url || null,
+      processingTimestamp: partition.processing_timestamp || null
+    }
+  })()
+  pniHistoricalCache.set(cacheKey, task)
+  while (pniHistoricalCache.size > 2) {
+    const oldestKey = pniHistoricalCache.keys().next().value
+    if (oldestKey === cacheKey) break
+    pniHistoricalCache.delete(oldestKey)
+  }
+  try {
+    return await task
+  } catch (error) {
+    pniHistoricalCache.delete(cacheKey)
+    throw error
+  }
+}
+
+app.get('/api/vaccination/historical', async (req, res) => {
+  const dataset = String(req.query.dataset || 'doses').toLowerCase()
+  const year = Number(req.query.year)
+  const state = String(req.query.state || '').toUpperCase()
+  const municipality = req.query.municipality ? pniMunicipalityCode(req.query.municipality) : null
+  const vaccineCode = req.query.vaccineCode ? String(req.query.vaccineCode).trim() : null
+  const doseCode = req.query.doseCode ? String(req.query.doseCode).trim() : null
+  const ageGroup = req.query.ageGroup ? String(req.query.ageGroup).trim() : null
+
+  if (!['doses', 'coverage'].includes(dataset)) {
+    return res.status(400).json({ status: 'error', message: 'dataset deve ser doses ou coverage.' })
+  }
+  if (!Number.isInteger(year) || year < 1994 || year > 2019) {
+    return res.status(400).json({ status: 'error', message: 'A série histórica integrada cobre 1994 a 2019.' })
+  }
+  if (!states.some(([uf]) => uf === state)) {
+    return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  }
+  if (req.query.municipality && !municipality) {
+    return res.status(400).json({ status: 'error', message: 'Informe um código IBGE de município com 6 ou 7 dígitos.' })
+  }
+
+  try {
+    const sourceData = await loadPniHistoricalPartition(dataset, year, state)
+    const municipalityRows = new Map()
+    const vaccineRows = new Map()
+    const doseRows = new Map()
+    const ageRows = new Map()
+    const monthlyRows = new Map()
+    const coverageRecords = []
+    let totalDoses = 0
+    let selectedRecordCount = 0
+    let selectedMunicipalities = new Set()
+
+    const imunoDictionary = dataset === 'doses'
+      ? pniDictionary.imunoDoses
+      : pniDictionary.imunoCoverage
+
+    for (const row of sourceData.rows) {
+      const municipalityCode = pniMunicipalityCode(row.MUNIC)
+      if (!municipalityCode) continue
+      if (municipality && municipalityCode !== municipality) continue
+      if (vaccineCode && String(row.IMUNO ?? '').trim() !== vaccineCode) continue
+      if (doseCode && String(row.DOSE ?? '').trim() !== doseCode) continue
+      if (ageGroup && String(row.FX_ETARIA ?? '').trim() !== ageGroup) continue
+
+      const quantity = pniNumber(row.QT_DOSE)
+      const immunobiologic = String(row.IMUNO ?? '').trim()
+      const dose = String(row.DOSE ?? '').trim()
+      const age = String(row.FX_ETARIA ?? '').trim()
+      selectedRecordCount += 1
+      selectedMunicipalities.add(municipalityCode)
+
+      if (dataset === 'doses') {
+        totalDoses += quantity
+        const city = municipalityRows.get(municipalityCode) || { doses: 0, records: 0 }
+        city.doses += quantity
+        city.records += 1
+        municipalityRows.set(municipalityCode, city)
+
+        const vaccine = vaccineRows.get(immunobiologic) || { doses: 0, records: 0 }
+        vaccine.doses += quantity
+        vaccine.records += 1
+        vaccineRows.set(immunobiologic, vaccine)
+
+        const doseItem = doseRows.get(dose) || { doses: 0, records: 0 }
+        doseItem.doses += quantity
+        doseItem.records += 1
+        doseRows.set(dose, doseItem)
+
+        const ageItem = ageRows.get(age) || { doses: 0, records: 0 }
+        ageItem.doses += quantity
+        ageItem.records += 1
+        ageRows.set(age, ageItem)
+
+        const period = String(row.ANOMES || row.MES || '').trim()
+        if (period) {
+          const key = period.length === 6 ? period.slice(0,4) + '-' + period.slice(4,6) : period
+          monthlyRows.set(key, (monthlyRows.get(key) || 0) + quantity)
+        }
+      } else {
+        const coverageRaw = row.COBERT ?? row.COB
+        const cityName = null
+        coverageRecords.push({
+          municipalityCode,
+          vaccineCode: immunobiologic,
+          vaccineName: pniLabel(imunoDictionary, immunobiologic, 'Código de imunobiológico'),
+          ageGroupCode: age || null,
+          ageGroupName: age ? pniLabel(pniDictionary.ageGroups, age, 'Faixa etária') : null,
+          doseCode: dose || null,
+          doseName: dose ? pniLabel(pniDictionary.doseTypes, dose, 'Dose') : null,
+          doses: quantity,
+          targetPopulation: pniNumber(row.POP),
+          coveragePercent: coverageRaw == null || coverageRaw === '' ? null : pniNumber(coverageRaw),
+          coverageRaw: coverageRaw == null ? null : String(coverageRaw)
+        })
+      }
+    }
+
+    if (dataset === 'doses') {
+      const toBreakdown = (map, dictionary, prefix) => [...map.entries()]
+        .map(([code, totals]) => ({
+          code: code || null,
+          name: pniLabel(dictionary, code, prefix),
+          doses: totals.doses,
+          records: totals.records
+        }))
+        .sort((a,b) => b.doses - a.doses)
+      const municipalityBreakdown = [...municipalityRows.entries()]
+        .map(([code, totals]) => ({ municipalityCode: code, ...totals }))
+        .sort((a,b) => b.doses - a.doses)
+      return res.json({
+        status: 'ok',
+        dataset,
+        year,
+        state,
+        municipality: municipality || null,
+        filters: { vaccineCode, doseCode, ageGroup },
+        summary: {
+          dosesApplied: totalDoses,
+          sourceRows: selectedRecordCount,
+          municipalities: selectedMunicipalities.size,
+          immunobiologics: vaccineRows.size
+        },
+        vaccines: toBreakdown(vaccineRows, imunoDictionary, 'Código de imunobiológico'),
+        doseTypes: toBreakdown(doseRows, pniDictionary.doseTypes, 'Dose'),
+        ageGroups: toBreakdown(ageRows, pniDictionary.ageGroups, 'Faixa etária'),
+        municipalities: municipality ? [] : municipalityBreakdown.slice(0, 100),
+        monthlySeries: [...monthlyRows.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([period,doses]) => ({ period, doses })),
+        source: {
+          provider: 'Ministério da Saúde / DATASUS — SI-PNI (DPNI)',
+          originalFile: sourceData.source,
+          processingTimestamp: sourceData.processingTimestamp,
+          parquet: sourceData.fileUrl,
+          sourceHash: sourceData.partition.source_md5 || sourceData.partition.source_hash_md5 || null,
+          partitionRecords: sourceData.partition.total_records ?? null
+        },
+        methodology: {
+          territory: 'MUNIC no arquivo DPNI; códigos com 7 dígitos (1994–2012) são normalizados para os 6 primeiros dígitos IBGE.',
+          quantity: 'Soma de QT_DOSE após os filtros selecionados; não é cobertura vacinal.',
+          caveat: 'A série histórica agregada termina em 2019 e possui mudanças de estrutura e códigos ao longo do tempo.'
+        }
+      })
+    }
+
+    coverageRecords.sort((a,b) => {
+      if (a.municipalityCode !== b.municipalityCode) return a.municipalityCode.localeCompare(b.municipalityCode)
+      return a.vaccineCode.localeCompare(b.vaccineCode)
+    })
+    const vaccineOptions = [...new Map(coverageRecords.map(item => [item.vaccineCode, {
+      code: item.vaccineCode,
+      name: item.vaccineName,
+      records: coverageRecords.filter(other => other.vaccineCode === item.vaccineCode).length
+    }])).values()].sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'))
+    const limitedRecords = coverageRecords.slice(0, 500)
+    return res.json({
+      status: 'ok',
+      dataset,
+      year,
+      state,
+      municipality: municipality || null,
+      filters: { vaccineCode, doseCode, ageGroup },
+      summary: {
+        indicatorRows: coverageRecords.length,
+        municipalities: selectedMunicipalities.size,
+        immunobiologics: vaccineOptions.length,
+        returnedRows: limitedRecords.length,
+        truncated: coverageRecords.length > limitedRecords.length
+      },
+      vaccineOptions,
+      coverageRecords: vaccineCode ? limitedRecords : [],
+      source: {
+        provider: 'Ministério da Saúde / DATASUS — SI-PNI (CPNI)',
+        originalFile: sourceData.source,
+        processingTimestamp: sourceData.processingTimestamp,
+        parquet: sourceData.fileUrl,
+        sourceHash: sourceData.partition.source_md5 || sourceData.partition.source_hash_md5 || null,
+        partitionRecords: sourceData.partition.total_records ?? null
+      },
+      methodology: {
+        territory: 'MUNIC no arquivo CPNI; códigos com 7 dígitos (1994–2012) são normalizados para os 6 primeiros dígitos IBGE.',
+        coverage: 'COBERT/COB é o percentual oficial da linha, exibido por município e imunobiológico. Percentuais não são somados nem promediados entre vacinas.',
+        caveat: 'Há transições de esquema: até 2012 existem FX_ETARIA e DOSE; a partir de 2013 o indicador composto muda e essas colunas deixam de existir.'
+      }
+    })
+  } catch (error) {
+    res.status(502).json({
+      status: 'source_unavailable',
+      message: 'Não foi possível consultar a partição histórica de vacinação do SI-PNI.',
+      detail: error.cause?.code || error.message
+    })
+  }
+})
+
 app.get('/api/sources/pni/sipni-form', async (_req, res) => {
   const url = 'https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf'
   try {
