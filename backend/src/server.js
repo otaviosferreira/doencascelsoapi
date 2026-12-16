@@ -97,14 +97,108 @@ app.get('/api/territories/municipalities', async (req, res) => {
 })
 
 // Catálogo baseado nas operações publicadas na documentação Swagger do DEMAS.
-const sinanParquetSources = {
-  dengue: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/parquet/DENGBR26.parquet.zip',
-  chikungunya: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Chikungunya/parquet/CHIKBR26.parquet.zip',
-  zika: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip'
+const sinanParquetConfig = {
+  dengue: { folder: 'Dengue', prefix: 'DENG' },
+  chikungunya: { folder: 'Chikungunya', prefix: 'CHIK' },
+  zika: { folder: 'Zikavirus', prefix: 'ZIKA' }
+}
+const sinanAggregateCache = new Map()
+const ibgeCodeToUf = Object.fromEntries(Object.entries(ibgeStateCodes).map(([uf, code]) => [code, uf]))
+
+function sinanParquetUrl(disease, year = 2026) {
+  const config = sinanParquetConfig[disease]
+  if (!config) return null
+  const shortYear = String(year).slice(-2)
+  return 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/' + config.folder + '/parquet/' + config.prefix + 'BR' + shortYear + '.parquet.zip'
 }
 
-async function inspectSinanParquet(disease) {
-  const url = sinanParquetSources[disease]
+function emptyAggregate() {
+  return { cases: 0, deaths: 0, deathsUnderInvestigation: 0, municipalities: new Set(), months: new Map() }
+}
+
+function addToAggregate(bucket, municipalityCode, month, evolution) {
+  bucket.cases += 1
+  if (municipalityCode && municipalityCode !== '000000') bucket.municipalities.add(municipalityCode)
+  if (evolution === '2') bucket.deaths += 1
+  if (evolution === '4') bucket.deathsUnderInvestigation += 1
+  if (month) {
+    const current = bucket.months.get(month) || { cases: 0, deaths: 0 }
+    current.cases += 1
+    if (evolution === '2') current.deaths += 1
+    bucket.months.set(month, current)
+  }
+}
+
+async function loadSinanAggregate(disease, year) {
+  const cacheKey = disease + ':' + year
+  if (sinanAggregateCache.has(cacheKey)) return sinanAggregateCache.get(cacheKey)
+  const task = (async () => {
+    const url = sinanParquetUrl(disease, year)
+    if (!url) throw new Error('Agravo sem arquivo SINAN cadastrado.')
+    const response = await fetch(url, { signal: AbortSignal.timeout(60000) })
+    if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
+    const zipped = new Uint8Array(await response.arrayBuffer())
+    const { unzipSync } = await import('fflate')
+    const { parquetReadObjects } = await import('hyparquet')
+    const entries = unzipSync(zipped)
+    const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
+    if (!entry) throw new Error('O ZIP oficial não contém arquivo Parquet.')
+    const bytes = entry[1]
+    const parquetBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    const rows = await parquetReadObjects({
+      file: parquetBuffer,
+      columns: ['TP_NOT','SG_UF','ID_MN_RESI','CLASSI_FIN','EVOLUCAO','DT_SIN_PRI','DT_NOTIFIC','NDUPLIC_N']
+    })
+
+    const byState = new Map()
+    const byMunicipality = new Map()
+    let discarded = 0
+    let duplicate = 0
+    for (const row of rows) {
+      if (row.TP_NOT && String(row.TP_NOT) !== '2') continue
+      if (String(row.NDUPLIC_N || '') === '2') { duplicate += 1; continue }
+      const classification = String(row.CLASSI_FIN ?? '').trim()
+      const isDiscarded = disease === 'zika' ? classification === '2' : classification === '5'
+      if (isDiscarded) { discarded += 1; continue }
+
+      const stateCode = String(row.SG_UF || '').padStart(2, '0')
+      if (!ibgeCodeToUf[stateCode]) continue
+      const municipalityCode = String(row.ID_MN_RESI || '').replace(/\D/g, '').slice(0, 6).padStart(6, '0')
+      const dateValue = row.DT_SIN_PRI || row.DT_NOTIFIC
+      const parsedDate = dateValue ? new Date(dateValue) : null
+      const month = parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.getUTCFullYear() + '-' + String(parsedDate.getUTCMonth() + 1).padStart(2, '0')
+        : null
+      const evolution = String(row.EVOLUCAO ?? '')
+
+      if (!byState.has(stateCode)) byState.set(stateCode, emptyAggregate())
+      addToAggregate(byState.get(stateCode), municipalityCode, month, evolution)
+      if (municipalityCode !== '000000') {
+        if (!byMunicipality.has(municipalityCode)) byMunicipality.set(municipalityCode, emptyAggregate())
+        addToAggregate(byMunicipality.get(municipalityCode), municipalityCode, month, evolution)
+      }
+    }
+    return {
+      disease,
+      year,
+      source: url,
+      sourceUpdatedAt: '2026-11-28',
+      sourceRecordCount: Number(rows.length + discarded + duplicate),
+      discardedRecords: discarded,
+      duplicateRecords: duplicate,
+      byState,
+      byMunicipality
+    }
+  })()
+  sinanAggregateCache.set(cacheKey, task)
+  try { return await task } catch (error) {
+    sinanAggregateCache.delete(cacheKey)
+    throw error
+  }
+}
+
+async function inspectSinanParquet(disease, year = 2026) {
+  const url = sinanParquetUrl(disease, year)
   if (!url) throw new Error('Base SINAN Parquet não cadastrada para este agravo.')
   const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
   if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
@@ -132,12 +226,13 @@ async function inspectSinanParquet(disease) {
 
 app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
   const disease = String(req.params.disease || '').toLowerCase()
-  if (!sinanParquetSources[disease]) return res.status(400).json({ status: 'error', message: 'Agravo sem arquivo SINAN Parquet cadastrado.' })
+  const year = Number(req.query.year || 2026)
+  if (!sinanParquetUrl(disease, year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Agravo ou ano fora do catálogo SINAN (2020–2026).' })
   try {
-    const data = await inspectSinanParquet(disease)
-    res.json({ status: 'ok', disease, year: 2026, data })
+    const data = await inspectSinanParquet(disease, year)
+    res.json({ status: 'ok', disease, year, data })
   } catch (error) {
-    res.status(502).json({ status: 'source_unavailable', message: error.message, source: sinanParquetSources[disease], cause: error.cause?.code || null })
+    res.status(502).json({ status: 'source_unavailable', message: error.message, source: sinanParquetUrl(disease, year), cause: error.cause?.code || null })
   }
 })
 
@@ -244,16 +339,77 @@ app.get('/api/sources/vaccination/:year', async (req, res) => {
 })
 
 app.get('/api/indicators', async (req, res) => {
-  const { state, municipality, disease = 'Todas as doenças', year = 'Todos os anos' } = req.query
-  if (!states.some(([code]) => code === String(state || '').toUpperCase())) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
-  res.status(501).json({
+  const state = String(req.query.state || '').toUpperCase()
+  const municipality = String(req.query.municipality || '').replace(/\D/g, '')
+  const disease = String(req.query.disease || 'Todas as doenças')
+  const year = Number(req.query.year || 2026)
+  if (!states.some(([code]) => code === state)) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
+  if (municipality && municipality.length !== 6 && municipality.length !== 7) return res.status(400).json({ status: 'error', message: 'O município deve ser enviado com o código IBGE de 6 ou 7 dígitos.' })
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2020–2026).' })
+
+  const diseaseMap = {
+    'Todas as doenças': ['dengue','chikungunya','zika'],
+    'Dengue': ['dengue'],
+    'Chikungunya': ['chikungunya'],
+    'Zika': ['zika']
+  }
+  const selectedDiseases = diseaseMap[disease]
+  if (!selectedDiseases) return res.status(501).json({
     status: 'mapping_pending',
-    source: officialBase,
     query: { state, municipality: municipality || null, disease, year },
     totals: null,
     series: [],
-    message: 'Os recursos oficiais foram catalogados e já possuem rotas de consulta no backend. A consolidação por UF, município e período depende do mapeamento dos parâmetros e campos definidos no Swagger; nenhum indicador foi inventado.'
+    message: 'Este agravo ainda não possui uma base SINAN integrada. No momento, a integração real contempla dengue, chikungunya e zika.'
   })
+
+  try {
+    const stateCode = ibgeStateCodes[state]
+    const municipalityCode = municipality ? municipality.slice(0, 6) : null
+    const combined = emptyAggregate()
+    const sources = []
+    for (const selectedDisease of selectedDiseases) {
+      const dataset = await loadSinanAggregate(selectedDisease, year)
+      const bucket = municipalityCode
+        ? dataset.byMunicipality.get(municipalityCode)
+        : dataset.byState.get(stateCode)
+      sources.push({ disease: selectedDisease, url: dataset.source, updatedAt: dataset.sourceUpdatedAt })
+      if (!bucket) continue
+      combined.cases += bucket.cases
+      combined.deaths += bucket.deaths
+      combined.deathsUnderInvestigation += bucket.deathsUnderInvestigation
+      for (const code of bucket.municipalities) combined.municipalities.add(code)
+      for (const [period, values] of bucket.months) {
+        const current = combined.months.get(period) || { cases: 0, deaths: 0 }
+        current.cases += values.cases
+        current.deaths += values.deaths
+        combined.months.set(period, current)
+      }
+    }
+    const series = [...combined.months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, values]) => ({ period, ...values }))
+    res.json({
+      status: 'ok',
+      source: 'Ministério da Saúde — SINAN, arquivos Parquet oficiais no armazenamento S3 do Portal de Dados Abertos do SUS',
+      sourceUpdatedAt: '2026-11-28',
+      query: { state, municipality: municipality || null, disease, year },
+      totals: {
+        cases: combined.cases,
+        deaths: combined.deaths,
+        deathsUnderInvestigation: combined.deathsUnderInvestigation,
+        vaccinations: null,
+        municipalities: combined.municipalities.size
+      },
+      series,
+      methodology: {
+        cases: 'Casos prováveis: notificações suspeitas não descartadas, conforme a nota metodológica de cada conjunto SINAN.',
+        territory: 'Município e UF de residência (SG_UF e ID_MN_RESI), não local de notificação.',
+        deaths: 'Óbitos pelo agravo (EVOLUCAO=2); óbitos em investigação (EVOLUCAO=4) são apresentados separadamente.',
+        sources
+      },
+      message: municipalityCode ? 'Indicadores do município selecionado.' : 'Indicadores agregados para os municípios do estado selecionado.'
+    })
+  } catch (error) {
+    res.status(502).json({ status: 'source_unavailable', message: 'Não foi possível carregar a base SINAN para este recorte.', detail: error.message })
+  }
 })
 
 app.get('/api/compare', async (req, res) => {
