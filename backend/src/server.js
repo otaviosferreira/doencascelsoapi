@@ -432,10 +432,61 @@ app.get('/api/indicators', async (req, res) => {
 })
 
 app.get('/api/compare', async (req, res) => {
-  const { a, b, disease = 'Todas as doenças', year = 'Todos os anos' } = req.query
-  const valid = code => states.some(([uf]) => uf === String(code || '').toUpperCase())
-  if (!valid(a) || !valid(b)) return res.status(400).json({ status: 'error', message: 'Selecione duas UFs válidas.' })
-  res.status(501).json({ status: 'mapping_pending', comparison: { a, b, disease, year }, data: [], message: 'A comparação depende da normalização dos campos territoriais e epidemiológicos da fonte oficial.' })
+  const type = String(req.query.type || 'state')
+  const a = String(req.query.a || '')
+  const b = String(req.query.b || '')
+  const disease = String(req.query.disease || 'Todas as doenças')
+  const year = Number(req.query.year || 2026)
+  const diseaseMap = {
+    'Todas as doenças': ['dengue','chikungunya','zika'],
+    'Dengue': ['dengue'],
+    'Chikungunya': ['chikungunya'],
+    'Zika': ['zika']
+  }
+  const selectedDiseases = diseaseMap[disease]
+  if (!selectedDiseases) return res.status(501).json({ status: 'mapping_pending', data: [], message: 'A comparação ainda não está disponível para este agravo.' })
+  if (!['state','municipality'].includes(type)) return res.status(400).json({ status: 'error', message: 'Tipo de comparação inválido.' })
+  if (type === 'state' && (!states.some(([uf]) => uf === a.toUpperCase()) || !states.some(([uf]) => uf === b.toUpperCase()))) {
+    return res.status(400).json({ status: 'error', message: 'Selecione duas UFs válidas.' })
+  }
+  if (type === 'municipality' && (![a,b].every(code => /^\d{6,7}$/.test(code)))) {
+    return res.status(400).json({ status: 'error', message: 'Selecione dois códigos IBGE de município válidos.' })
+  }
+  if (a === b) return res.status(400).json({ status: 'error', message: 'Selecione dois territórios diferentes para comparar.' })
+  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2020–2026).' })
+
+  try {
+    const comparisons = []
+    for (const territory of [a,b]) {
+      const total = { cases: 0, deaths: 0, deathsUnderInvestigation: 0, municipalities: new Set() }
+      const sources = []
+      for (const selectedDisease of selectedDiseases) {
+        const dataset = await loadSinanAggregate(selectedDisease, year)
+        const key = type === 'state' ? ibgeStateCodes[territory.toUpperCase()] : territory.slice(0,6)
+        const bucket = type === 'state' ? dataset.byState.get(key) : dataset.byMunicipality.get(key)
+        sources.push({ disease: selectedDisease, url: dataset.source })
+        if (!bucket) continue
+        total.cases += bucket.cases
+        total.deaths += bucket.deaths
+        total.deathsUnderInvestigation += bucket.deathsUnderInvestigation
+        for (const code of bucket.municipalities) total.municipalities.add(code)
+      }
+      comparisons.push({
+        territory,
+        type,
+        totals: {
+          cases: total.cases,
+          deaths: total.deaths,
+          deathsUnderInvestigation: total.deathsUnderInvestigation,
+          municipalities: total.municipalities.size
+        },
+        sources
+      })
+    }
+    res.json({ status: 'ok', type, disease, year, data: comparisons })
+  } catch (error) {
+    res.status(502).json({ status: 'source_unavailable', message: 'Não foi possível carregar as bases SINAN para a comparação.', detail: error.message })
+  }
 })
 
 app.listen(port, () => console.log('Saúde em Dados API ouvindo na porta ' + port))
