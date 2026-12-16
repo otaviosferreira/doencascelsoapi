@@ -1,56 +1,54 @@
 # Integração de dados oficiais
 
-## Fontes e recursos identificados
+## Fontes
 
-- API DEMAS / Ministério da Saúde: https://covid-insumos.saude.gov.br/
-- Swagger da API: https://covid-insumos.saude.gov.br/static/swagger.json
+- Ministério da Saúde — API de Dados Abertos: https://apidadosabertos.saude.gov.br/v1/
+- Arquivos SINAN Parquet do Portal de Dados Abertos do SUS, no armazenamento S3.
 - IBGE — API de localidades: https://servicodados.ibge.gov.br/api/v1/localidades/
+- IBGE — malhas territoriais GeoJSON: https://servicodados.ibge.gov.br/api/v3/malhas/
 
-A documentação Swagger do DEMAS lista recursos para:
-- Dengue: `/arboviroses/dengue`
-- Chikungunya: `/arboviroses/chikungunya`
-- Zika: `/arboviroses/zikavirus`
-- Febre amarela: `/arboviroses/febre-amarela-humanos-primatas-nao-humanos`
-- Doses aplicadas pelo PNI, com operações anuais de 2020 a 2026: `/vacinacao/doses-aplicadas-pni-{ano}`
+A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou conexões nos ambientes testados. Para não bloquear os indicadores, o backend usa os arquivos oficiais Parquet publicados no S3.
 
-## Implementado nesta etapa
+## Recursos SINAN integrados
 
-- Catálogo dos recursos oficiais em `GET /api/sources/catalog`.
-- Proxy protegido por timeout para consultar o Swagger em `GET /api/sources/swagger`.
-- Extração estruturada de parâmetros, resumos e schemas das operações em `GET /api/sources/metadata` (somente rotas de arboviroses e PNI usadas pelo painel).
-- Rotas de consulta dos recursos de arboviroses em `GET /api/sources/arboviroses/:disease`.
-- Rotas de consulta das doses do PNI em `GET /api/sources/vaccination/:year`.
-- Respostas de erro padronizadas quando a fonte oficial estiver indisponível.
-- Consulta de municípios pelo IBGE com código oficial e nome.
-- Endpoint `GET /api/territories/map` que entrega GeoJSON oficial do IBGE: mapa nacional por UF e mapa municipal da UF selecionada.
-- Componente React `MapPanel` com seleção de estado e município diretamente no mapa, além dos seletores convencionais.
+- Dengue: \`SINAN/Dengue/parquet/DENGBR{ano}.parquet.zip\`
+- Chikungunya: \`SINAN/Chikungunya/parquet/CHIKBR{ano}.parquet.zip\`
+- Zika: \`SINAN/Zikavirus/parquet/ZIKA{ano}.parquet.zip\`
 
-## Limitação que ainda precisa ser resolvida
+**Cobertura validada:** anos 2025 e 2026. Os caminhos de 2020 a 2024 retornaram HTTP 403 e não são oferecidos no filtro do painel até que recursos equivalentes sejam confirmados.
 
-A documentação consultada confirma os caminhos dos recursos, mas a consolidação dos indicadores depende de verificar no Swagger os nomes exatos dos parâmetros e dos campos de resposta. Por isso, as rotas de fonte retornam o conteúdo oficial bruto e as rotas agregadas `/api/indicators` e `/api/compare` permanecem explicitamente como pendentes. Não somar registros sem confirmar a definição de caso, município de residência/notificação, período e classificação final.
+## Metodologia
 
-## Próxima etapa técnica
+- **Território:** usa UF e município de residência do paciente (\`SG_UF\` e \`ID_MN_RESI\`), não o município da unidade notificadora.
+- **Casos prováveis:** considera notificações não descartadas. Como a ficha Dengue/Chikungunya é unificada, dengue considera \`CLASSI_FIN\` 10, 11 e 12; chikungunya considera \`CLASSI_FIN\` 13; descartados são excluídos (\`CLASSI_FIN=5\`). Para zika, descartados são excluídos (\`CLASSI_FIN=2\`).
+- **Duplicidades:** registros marcados como duplicidade não são contados (\`NDUPLIC_N=2\`).
+- **Óbitos:** \`EVOLUCAO=2\` é contado como óbito pelo agravo; \`EVOLUCAO=4\` é informado separadamente como óbito em investigação.
+- **Série temporal:** usa a data dos primeiros sintomas (\`DT_SIN_PRI\`), com fallback para a data de notificação (\`DT_NOTIFIC\`).
+- **Atualização da fonte:** recursos consultados com data de atualização informada de 28/11/2026. O backend informa essa data na resposta.
 
-1. Consultar `GET /api/sources/metadata` no backend publicado e validar os parâmetros e schemas que a própria API oficial documenta.
-2. Mapear os códigos IBGE e campos de UF/município nos registros.
-3. Definir contagem de notificações, casos confirmados e óbitos sem misturar conceitos.
-4. Integrar vacinação separadamente dos agravos.
-5. Implementar agregações estadual e municipal, séries temporais e comparações.
-6. Testar com amostras oficiais e registrar data de atualização e fonte em cada visualização.
+## Endpoints do backend
 
+- \`GET /api/health\` — status e fontes configuradas.
+- \`GET /api/territories/states\` — 27 UFs.
+- \`GET /api/territories/municipalities?state=BA\` — municípios e códigos IBGE.
+- \`GET /api/territories/map\` — malha nacional GeoJSON por UF.
+- \`GET /api/territories/map?state=BA\` — malha municipal GeoJSON da UF.
+- \`GET /api/indicators?state=BA&disease=Dengue&year=2026\` — indicadores por estado.
+- \`GET /api/indicators?state=BA&municipality=2927408&disease=Dengue&year=2026\` — indicadores por município.
+- \`GET /api/compare?type=state&a=BA&b=SP&disease=Dengue&year=2026\` — comparação entre estados.
+- \`GET /api/compare?type=municipality&a=2927408&b=2304400&disease=Dengue&year=2026\` — comparação entre municípios.
+- \`GET /api/sources/sinan/inspect/dengue?year=2026\` — inspeção técnica de schema e amostra do arquivo.
+- \`GET /api/sources/connectivity\` — diagnóstico de conectividade das fontes.
 
-## Integração SINAN via arquivos oficiais
+## Limitações atuais
 
-A API DEMAS e o catálogo CKAN do Portal podem recusar conexões em alguns ambientes. Para não bloquear o projeto, a integração de arboviroses utiliza os arquivos Parquet oficiais publicados no armazenamento S3 do Portal de Dados Abertos do SUS:
+- Indicadores reais integrados: dengue, chikungunya e zika (2025 e 2026).
+- Febre amarela, COVID-19, tuberculose, hanseníase, malária, influenza e outros agravos ainda não possuem agregação implementada.
+- Vacinação PNI ainda não está integrada ao painel.
+- Os óbitos em investigação são exibidos separadamente e não somados aos óbitos pelo agravo.
+- Os arquivos SINAN podem ser preliminares e sofrer revisões; os resultados devem ser interpretados conforme a data de atualização da fonte.
 
-- Dengue: `SINAN/Dengue/parquet/DENGBR{ano}.parquet.zip`
-- Chikungunya: `SINAN/Chikungunya/parquet/CHIKBR{ano}.parquet.zip`
-- Zika: `SINAN/Zikavirus/parquet/ZIKA{ano}.parquet.zip`
+## Deploy
 
-O backend lê apenas os campos necessários e mantém agregações em cache em memória por agravo e ano. A seleção territorial utiliza UF e município de residência (`SG_UF` e `ID_MN_RESI`), e não o município da unidade notificadora.
-
-**Definição de casos:** casos prováveis correspondem às notificações suspeitas não descartadas, conforme as notas metodológicas dos conjuntos Sinan/Dengue, Sinan/Febre de Chikungunya e Sinan/Vírus Zika. Duplicidades marcadas para não contagem são excluídas.
-
-**Óbitos:** `EVOLUCAO=2` é contabilizado como óbito pelo agravo; `EVOLUCAO=4` é exibido separadamente como óbito em investigação. Não misturar essas categorias.
-
-**Limite atual:** o painel agrega dengue, chikungunya e zika com arquivos anuais de 2020 a 2026. Vacinação, febre amarela e demais doenças continuam pendentes de mapeamento/integração. A data de atualização dos recursos de 2026 informada pelo Portal é 28/11/2026.
+- Frontend Vercel: raiz \`frontend\`, variável \`VITE_API_URL=/api\`; \`frontend/vercel.json\` encaminha as rotas API para o Render.
+- Backend Render: raiz \`backend\`, \`npm install\`, \`npm start\`, health check \`/api/health\`.
