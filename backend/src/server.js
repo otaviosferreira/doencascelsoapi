@@ -922,7 +922,8 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
       'dt_vacina','co_municipio_paciente','sg_uf_paciente'
     ]
     const selectedColumns = candidates.filter(name => columns.includes(name))
-    const rows = await parquetReadObjects({ file, columns: selectedColumns })
+    const { compressors } = await import('hyparquet-compressors')
+    const rows = await parquetReadObjects({ file, columns: selectedColumns, compressors })
     const statusCounts = {}
     const documentIds = new Set()
     let duplicateDocumentIds = 0
