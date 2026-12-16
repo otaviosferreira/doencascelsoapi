@@ -103,7 +103,7 @@ export default function App() {
         <div className="metrics-grid">
           <Metric label="Casos prováveis" value={summary?.totals?.cases ?? '—'} detail="Notificações não descartadas no SINAN" icon={Activity}/>
           <Metric label="Óbitos pelo agravo" value={summary?.totals?.deaths ?? '—'} detail={summary?.totals?.deathsUnderInvestigation != null ? `${summary.totals.deathsUnderInvestigation} em investigação` : "Conforme evolução no SINAN"} icon={Activity}/>
-          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Quando disponível na fonte" icon={Syringe}/>
+          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="PNI ainda não consolidado nesta consulta" icon={Syringe}/>
           <Metric label="Municípios com registros" value={summary?.totals?.municipalities ?? '—'} detail="Com notificações no recorte" icon={MapPin}/>
         </div>
         <section className="content-card vaccination-notice">
