@@ -15,7 +15,7 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 - Chikungunya: \`SINAN/Chikungunya/parquet/CHIKBR{ano}.parquet.zip\`
 - Zika: \`SINAN/Zikavirus/parquet/ZIKA{ano}.parquet.zip\`
 
-**Cobertura operacional do painel:** ano de 2026. O arquivo de 2025 existe, mas a leitura integral ultrapassou a memória do plano Render Free e reiniciou a instância. Por segurança, o painel expõe apenas 2026 até que os arquivos maiores sejam pré-agregados fora do Render.
+**Cobertura validada:** anos de 2025 e 2026. Os arquivos maiores são processados em lotes de 25 mil linhas para respeitar a memória do Render Free. A série temporal usa o ano dos primeiros sintomas e exclui registros fora do ano selecionado.
 
 ## Metodologia
 
@@ -42,7 +42,7 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 
 ## Limitações atuais
 
-- Indicadores reais integrados: dengue, chikungunya e zika (2026).
+- Indicadores reais integrados: dengue, chikungunya e zika (2025 e 2026).
 - Febre amarela, COVID-19, tuberculose, hanseníase, malária, influenza e outros agravos ainda não possuem agregação implementada.
 - Vacinação PNI ainda não está integrada ao painel.
 - Os óbitos em investigação são exibidos separadamente e não somados aos óbitos pelo agravo.
