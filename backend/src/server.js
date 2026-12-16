@@ -312,41 +312,61 @@ app.get('/api/sources/pni/mirror-status', async (_req, res) => {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(12000)
       })
-      if (!response.ok) {
-        return { ...item, url, available: false, httpStatus: response.status }
-      }
+      if (!response.ok) return { ...item, url, available: false, httpStatus: response.status }
+
       const manifest = await response.json()
       const partitions = manifest.partitions && typeof manifest.partitions === 'object'
         ? Object.entries(manifest.partitions)
         : []
       const totalRecords = partitions.reduce((sum, [, part]) => {
-        const value = Number(part?.total_records)
+        const value = Number(part?.total_records ?? part?.record_count ?? part?.records)
         return sum + (Number.isFinite(value) ? value : 0)
       }, 0)
       const processingTimes = partitions
         .map(([, part]) => part?.processing_timestamp)
         .filter(value => typeof value === 'string')
         .sort()
+      const samplePartition = ([key, part]) => {
+        const files = part?.output_files ?? part?.files ?? []
+        const fileEntries = Array.isArray(files) ? files : Object.entries(files).map(([name, value]) => ({ name, ...value }))
+        return {
+          key,
+          fields: Object.keys(part || {}),
+          recordCount: part?.total_records ?? part?.record_count ?? part?.records ?? null,
+          sourceUrl: part?.source_url || null,
+          sourceHash: part?.source_hash_md5 || part?.source_md5 || null,
+          sourceSizeBytes: part?.source_size_bytes ?? part?.source_size ?? null,
+          pipelineVersion: part?.pipeline_version || null,
+          gitCommit: part?.git_commit || null,
+          processingTimestamp: part?.processing_timestamp || null,
+          outputFileCount: fileEntries.length,
+          outputFilesSample: fileEntries.slice(0, 2)
+        }
+      }
+      const ba2025 = partitions.filter(([key]) => /(?:ano|year)=2025/i.test(key) && /(?:uf|state)=BA/i.test(key))
+      const ba2026 = partitions.filter(([key]) => /(?:ano|year)=2026/i.test(key) && /(?:uf|state)=BA/i.test(key))
+      const example = ba2025[0] || ba2026[0] || partitions[0] || null
       const sourceSample = partitions.find(([, part]) => part?.source_url)?.[1] || null
+
       return {
         ...item,
         url,
         available: true,
         httpStatus: response.status,
+        manifestFields: Object.keys(manifest),
         partitionCount: partitions.length,
         totalRecords: totalRecords || null,
         latestProcessingTimestamp: processingTimes.at(-1) || null,
+        samplePartitionKeys: partitions.slice(0, 3).map(([key]) => key),
+        ba2025PartitionCount: ba2025.length,
+        ba2026PartitionCount: ba2026.length,
+        samplePartition: example ? samplePartition(example) : null,
         sourceUrlSample: sourceSample?.source_url || null,
         hasSourceHash: Boolean(sourceSample?.source_hash_md5 || sourceSample?.source_md5),
         hasOutputHashes: Boolean(sourceSample?.output_files || sourceSample?.files)
       }
     } catch (error) {
-      return {
-        ...item,
-        url,
-        available: false,
-        error: error.cause?.code || error.message
-      }
+      return { ...item, url, available: false, error: error.cause?.code || error.message }
     }
   }))
   res.json({
@@ -355,7 +375,7 @@ app.get('/api/sources/pni/mirror-status', async (_req, res) => {
     providerRepository: 'https://github.com/SidneyBissoli/healthbr-data',
     provenancePolicy: 'https://github.com/SidneyBissoli/healthbr-data/blob/master/docs/policy-reproducibility-pt.md',
     officialOrigin: 'Ministério da Saúde / OpenDATASUS / DATASUS',
-    note: 'A disponibilidade do manifesto não habilita por si só os indicadores. Validar cada source_url, hashes, dicionários, esquema e licença antes da ingestão.',
+    note: 'Diagnóstico de manifestos. A disponibilidade e a existência de hashes não habilitam ingestão automática; validar esquema, códigos, licença e uma amostra contra a fonte original.',
     automatedIntegration: false,
     checkedAt: new Date().toISOString(),
     datasets: results
