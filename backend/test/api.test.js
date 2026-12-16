@@ -155,3 +155,22 @@ test('diagnostica os endereços oficiais alternativos do DEMAS', { timeout: 3000
   }
   console.log('DEMAS_ENDPOINT_DIAGNOSTICS=' + JSON.stringify(results))
 })
+
+
+test('rejeita parâmetros inválidos na consulta recente do SI-PNI', async () => {
+  const invalidYear = await fetch(baseUrl + '/api/vaccination/recent?year=2019&month=11&state=BA')
+  assert.equal(invalidYear.status, 400)
+  const invalidMonth = await fetch(baseUrl + '/api/vaccination/recent?year=2026&month=13&state=BA')
+  assert.equal(invalidMonth.status, 400)
+  const invalidState = await fetch(baseUrl + '/api/vaccination/recent?year=2026&month=11&state=XX')
+  assert.equal(invalidState.status, 400)
+  const invalidMunicipality = await fetch(baseUrl + '/api/vaccination/recent?year=2026&month=11&state=BA&municipality=12')
+  assert.equal(invalidMunicipality.status, 400)
+})
+
+test('rejeita parâmetros inválidos na disponibilidade mensal do SI-PNI', async () => {
+  const invalidYear = await fetch(baseUrl + '/api/vaccination/recent/availability?year=2019&state=BA')
+  assert.equal(invalidYear.status, 400)
+  const invalidState = await fetch(baseUrl + '/api/vaccination/recent/availability?year=2026&state=XX')
+  assert.equal(invalidState.status, 400)
+})
