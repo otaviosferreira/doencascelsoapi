@@ -89,3 +89,8 @@ test('não compara regiões sem duas UFs válidas', async () => {
   const response = await fetch(baseUrl + '/api/compare?a=BA&b=XX')
   assert.equal(response.status, 400)
 })
+
+test('rejeita UF inválida ao solicitar malha territorial', async () => {
+  const response = await fetch(baseUrl + '/api/territories/map?state=XX')
+  assert.equal(response.status, 400)
+})
