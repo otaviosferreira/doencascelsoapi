@@ -17,6 +17,7 @@ A documentação Swagger do DEMAS lista recursos para:
 
 - Catálogo dos recursos oficiais em `GET /api/sources/catalog`.
 - Proxy protegido por timeout para consultar o Swagger em `GET /api/sources/swagger`.
+- Extração estruturada de parâmetros, resumos e schemas das operações em `GET /api/sources/metadata` (somente rotas de arboviroses e PNI usadas pelo painel).
 - Rotas de consulta dos recursos de arboviroses em `GET /api/sources/arboviroses/:disease`.
 - Rotas de consulta das doses do PNI em `GET /api/sources/vaccination/:year`.
 - Respostas de erro padronizadas quando a fonte oficial estiver indisponível.
@@ -28,7 +29,7 @@ A documentação consultada confirma os caminhos dos recursos, mas a consolidaç
 
 ## Próxima etapa técnica
 
-1. Ler os parâmetros e schemas de resposta no Swagger em ambiente com acesso à API.
+1. Consultar `GET /api/sources/metadata` no backend publicado e validar os parâmetros e schemas que a própria API oficial documenta.
 2. Mapear os códigos IBGE e campos de UF/município nos registros.
 3. Definir contagem de notificações, casos confirmados e óbitos sem misturar conceitos.
 4. Integrar vacinação separadamente dos agravos.
