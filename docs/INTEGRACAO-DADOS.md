@@ -60,3 +60,15 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 
 - Frontend Vercel: raiz \`frontend\`, variável \`VITE_API_URL=/api\`; \`frontend/vercel.json\` encaminha as rotas API para o Render.
 - Backend Render: raiz \`backend\`, \`npm install\`, \`npm start\`, health check \`/api/health\`.
+
+
+### Fontes agregadas oficiais de vacinação — verificação complementar
+
+O Ministério da Saúde confirma que os relatórios públicos do Tabnet apresentam doses aplicadas e coberturas vacinais agregadas por município, UF, região e Brasil. O SI-PNI também publica o relatório **Consolidado de Doses Aplicadas**, com filtros de UF, município, ano, estratégia, produto e dose e visualização mensal.
+
+- SI-PNI — doses aplicadas por mês: https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf
+- SI-PNI — cobertura vacinal de influenza: https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/coberturaVacinalCampanhaInfluenza.jsf
+- Ministério da Saúde — orientação sobre relatórios agregados: https://www.gov.br/saude/pt-br/acesso-a-informacao/sic/dados-em-transparencia-ativa/svsa/vacinacao/vacinacao
+- DATASUS Tabnet: https://datasus.saude.gov.br/informacoes-de-saude-tabnet/
+
+**Status técnico:** as páginas oficiais são identificadas e a rota `GET /api/sources/pni/official-reports` verifica sua disponibilidade HTTP. A extração automatizada ainda não foi ativada: os formulários SI-PNI usam fluxo JSF e a consulta Tabnet precisa de parâmetros de tabulação confirmados. A resposta informa explicitamente `automatedIntegration: false` para não confundir a disponibilidade do relatório com dados já importados no Saúde em Dados. O indicador `vaccinations` permanece `null` até a validação do retorno e da metodologia.
