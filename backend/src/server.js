@@ -300,6 +300,8 @@ app.get('/api/sources/pni/resources', async (req, res) => {
 app.get('/api/sources/connectivity', async (_req, res) => {
   const probes = [
     { name: 'demas-api', url: officialBase + '/' },
+    { name: 'demas-legacy-root', url: 'https://covid-insumos.saude.gov.br/' },
+    { name: 'demas-legacy-pni-2026', url: 'https://covid-insumos.saude.gov.br/vacinacao/doses-aplicadas-pni-2026' },
     { name: 'portal-ckan-dengue', url: 'https://dadosabertos.saude.gov.br/api/3/action/package_show?id=arboviroses-dengue' },
     { name: 'sinan-zika-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip' },
     { name: 'sinan-dengue-parquet-2026', url: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/parquet/DENGBR26.parquet.zip' },
