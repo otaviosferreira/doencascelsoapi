@@ -139,31 +139,29 @@ async function loadSinanAggregate(disease, year) {
     if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
     const zipped = new Uint8Array(await response.arrayBuffer())
     const { unzipSync } = await import('fflate')
-    const { parquetReadObjects } = await import('hyparquet')
+    const { parquetRead, parquetMetadata } = await import('hyparquet')
     const entries = unzipSync(zipped)
     const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
     if (!entry) throw new Error('O ZIP oficial não contém arquivo Parquet.')
     const bytes = entry[1]
     const parquetBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    const rows = await parquetReadObjects({
-      file: parquetBuffer,
-      columns: ['TP_NOT','SG_UF','ID_MN_RESI','CLASSI_FIN','EVOLUCAO','DT_SIN_PRI','DT_NOTIFIC','NDUPLIC_N']
-    })
-
+    const metadata = parquetMetadata(parquetBuffer)
+    const columns = ['TP_NOT','SG_UF','ID_MN_RESI','CLASSI_FIN','EVOLUCAO','DT_SIN_PRI','DT_NOTIFIC','NDUPLIC_N']
     const byState = new Map()
     const byMunicipality = new Map()
     let discarded = 0
     let duplicate = 0
-    for (const row of rows) {
-      if (row.TP_NOT && String(row.TP_NOT) !== '2') continue
-      if (String(row.NDUPLIC_N || '') === '2') { duplicate += 1; continue }
+
+    function processRow(row) {
+      if (row.TP_NOT && String(row.TP_NOT) !== '2') return
+      if (String(row.NDUPLIC_N || '') === '2') { duplicate += 1; return }
       const classification = String(row.CLASSI_FIN ?? '').trim()
       const isDiscarded = disease === 'zika' ? classification === '2' : classification === '5'
-      if (isDiscarded) { discarded += 1; continue }
+      if (isDiscarded) { discarded += 1; return }
 
       const stateCode = String(row.SG_UF || '').padStart(2, '0')
-      if (!ibgeCodeToUf[stateCode]) continue
-      const municipalityCode = String(row.ID_MN_RESI || '').replace(/\D/g, '').slice(0, 6).padStart(6, '0')
+      if (!ibgeCodeToUf[stateCode]) return
+      const municipalityCode = String(row.ID_MN_RESI || '').replace(/\\D/g, '').slice(0, 6).padStart(6, '0')
       const dateValue = row.DT_SIN_PRI || row.DT_NOTIFIC
       const parsedDate = dateValue ? new Date(dateValue) : null
       const month = parsedDate && !Number.isNaN(parsedDate.getTime())
@@ -178,12 +176,33 @@ async function loadSinanAggregate(disease, year) {
         addToAggregate(byMunicipality.get(municipalityCode), municipalityCode, month, evolution)
       }
     }
+
+    const pendingChunks = new Map()
+    await parquetRead({
+      file: parquetBuffer,
+      columns,
+      onChunk(chunk) {
+        const key = chunk.rowStart + ':' + chunk.rowEnd
+        let group = pendingChunks.get(key)
+        if (!group) { group = {}; pendingChunks.set(key, group) }
+        group[chunk.columnName] = chunk.columnData
+        if (columns.every(column => group[column])) {
+          const length = chunk.rowEnd - chunk.rowStart
+          for (let index = 0; index < length; index++) {
+            const row = {}
+            for (const column of columns) row[column] = group[column][index]
+            processRow(row)
+          }
+          pendingChunks.delete(key)
+        }
+      }
+    })
     return {
       disease,
       year,
       source: url,
       sourceUpdatedAt: '2026-11-28',
-      sourceRecordCount: Number(rows.length + discarded + duplicate),
+      sourceRecordCount: Number(metadata.num_rows),
       discardedRecords: discarded,
       duplicateRecords: duplicate,
       byState,
