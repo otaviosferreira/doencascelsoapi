@@ -1,0 +1,91 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+
+let child
+let baseUrl
+
+before(async () => {
+  const portServer = createServer()
+  await new Promise((resolveListen, reject) => {
+    portServer.once('error', reject)
+    portServer.listen(0, '127.0.0.1', resolveListen)
+  })
+  const { port } = portServer.address()
+  await new Promise(resolveClose => portServer.close(resolveClose))
+
+  baseUrl = 'http://127.0.0.1:' + port
+  child = spawn(process.execPath, ['src/server.js'], {
+    cwd: resolve(fileURLToPath(new URL('..', import.meta.url))),
+    env: { ...process.env, PORT: String(port), FRONTEND_ORIGIN: 'http://localhost:5173' },
+    stdio: 'ignore'
+  })
+
+  let ready = false
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (child.exitCode !== null) throw new Error('Backend encerrou antes de iniciar.')
+    try {
+      const response = await fetch(baseUrl + '/api/health')
+      if (response.ok) { ready = true; break }
+    } catch {}
+    await new Promise(resolveWait => setTimeout(resolveWait, 250))
+  }
+  assert.equal(ready, true, 'Backend não iniciou dentro do tempo esperado.')
+})
+
+after(() => {
+  if (child && child.exitCode === null) child.kill('SIGTERM')
+})
+
+test('health informa serviço ativo', async () => {
+  const response = await fetch(baseUrl + '/api/health')
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(body.status, 'ok')
+  assert.equal(body.service, 'Saúde em Dados API')
+})
+
+test('catálogo lista as rotas oficiais de arboviroses e vacinação', async () => {
+  const response = await fetch(baseUrl + '/api/sources/catalog')
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.ok(body.endpoints.some(item => item.disease === 'dengue'))
+  assert.ok(body.endpoints.some(item => item.disease === 'zika'))
+  assert.equal(body.vaccination.length, 7)
+})
+
+test('lista as 27 unidades federativas', async () => {
+  const response = await fetch(baseUrl + '/api/territories/states')
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(body.data.length, 27)
+  assert.equal(new Set(body.data.map(item => item.uf)).size, 27)
+})
+
+test('rejeita UF inválida ao consultar municípios', async () => {
+  const response = await fetch(baseUrl + '/api/territories/municipalities?state=XX')
+  assert.equal(response.status, 400)
+})
+
+test('rejeita agravo fora do catálogo', async () => {
+  const response = await fetch(baseUrl + '/api/sources/arboviroses/inexistente')
+  assert.equal(response.status, 400)
+})
+
+test('rejeita ano de vacinação fora do catálogo', async () => {
+  const response = await fetch(baseUrl + '/api/sources/vaccination/2019')
+  assert.equal(response.status, 400)
+})
+
+test('não executa agregação sem UF válida', async () => {
+  const response = await fetch(baseUrl + '/api/indicators')
+  assert.equal(response.status, 400)
+})
+
+test('não compara regiões sem duas UFs válidas', async () => {
+  const response = await fetch(baseUrl + '/api/compare?a=BA&b=XX')
+  assert.equal(response.status, 400)
+})
