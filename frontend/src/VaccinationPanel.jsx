@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Syringe, Search, Database, Info, MapPin } from 'lucide-react'
 
-const years = Array.from({ length: 26 }, (_, index) => String(2019 - index))
+const historicalYears = Array.from({ length: 26 }, (_, index) => String(2019 - index))
+const recentYears = Array.from({ length: 7 }, (_, index) => String(2020 + index))
+const months = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'))
 const formatNumber = value => Number(value || 0).toLocaleString('pt-BR')
 const municipalityName = (code, municipalities) => {
   const normalized = String(code || '').replace(/\\D/g, '').slice(0, 6)
@@ -14,6 +16,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
   const [vaccineCode, setVaccineCode] = useState('')
   const [doseCode, setDoseCode] = useState('')
   const [ageGroup, setAgeGroup] = useState('')
+  const [month, setMonth] = useState('11')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -23,14 +26,19 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
     setError('')
     setResult(null)
     try {
-      const params = new URLSearchParams({ dataset, year, state })
+      const params = new URLSearchParams({ year, state })
       if (municipality) params.set('municipality', municipality)
       if (vaccineCode) params.set('vaccineCode', vaccineCode)
-      if (dataset === 'doses' && doseCode) params.set('doseCode', doseCode)
-      if (dataset === 'doses' && ageGroup) params.set('ageGroup', ageGroup)
-      if (dataset === 'coverage' && ageGroup) params.set('ageGroup', ageGroup)
-      if (dataset === 'coverage' && doseCode) params.set('doseCode', doseCode)
-      const response = await fetch(api + '/vaccination/historical?' + params)
+      if (dataset === 'recent') {
+        params.set('month', month)
+        if (doseCode) params.set('doseCode', doseCode)
+      } else {
+        params.set('dataset', dataset)
+        if (doseCode) params.set('doseCode', doseCode)
+        if (ageGroup) params.set('ageGroup', ageGroup)
+      }
+      const endpoint = dataset === 'recent' ? '/vaccination/recent?' : '/vaccination/historical?'
+      const response = await fetch(api + endpoint + params)
       const data = await response.json()
       if (!response.ok || data.status !== 'ok') {
         throw new Error(data.message || 'Não foi possível consultar a série histórica.')
@@ -50,30 +58,36 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
   return <section className="content-card vaccination-panel">
     <div className="card-heading">
       <div>
-        <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES · SÉRIE HISTÓRICA</span>
+        <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES · SI-PNI</span>
         <h2>Vacinação por município</h2>
-        <p>Consulte doses aplicadas e indicadores de cobertura do SI-PNI entre 1994 e 2019.</p>
+        <p>Consulte a série agregada (1994–2019) e os registros mensais recentes (2020–2026).</p>
       </div>
       <span className="source-tag">DATASUS · SI-PNI</span>
     </div>
 
     <div className="history-notice">
       <Info size={17}/>
-      <span>Esta consulta usa os arquivos históricos agregados DPNI/CPNI. A série agregada termina em 2019. Os microdados a partir de 2020 estão em avaliação separada e não são somados aqui.</span>
+      <span>Os dados de 1994–2019 são agregados por município de residência. Os registros de 2020–2026 são agrupados pelo município do estabelecimento de aplicação; não são diretamente comparáveis nem devem ser somados à série histórica.</span>
     </div>
 
     <div className="vaccination-controls">
       <label>Indicador
-        <select value={dataset} onChange={event => { setDataset(event.target.value); setVaccineCode(''); setDoseCode(''); setAgeGroup(''); setResult(null) }}>
-          <option value="doses">Doses aplicadas</option>
-          <option value="coverage">Cobertura vacinal</option>
+        <select value={dataset} onChange={event => { const next = event.target.value; setDataset(next); setYear(next === 'recent' ? '2026' : '2019'); setVaccineCode(''); setDoseCode(''); setAgeGroup(''); setResult(null) }}>
+          <option value="doses">Doses aplicadas (1994–2019)</option>
+          <option value="coverage">Cobertura vacinal (1994–2019)</option>
+          <option value="recent">Doses recentes (2020–2026)</option>
         </select>
       </label>
       <label>Ano
         <select value={year} onChange={event => { setYear(event.target.value); setResult(null); setVaccineCode('') }}>
-          {years.map(item => <option key={item} value={item}>{item}</option>)}
+          {(dataset === 'recent' ? recentYears : historicalYears).map(item => <option key={item} value={item}>{item}</option>)}
         </select>
       </label>
+      {dataset === 'recent' && <label>Mês
+        <select value={month} onChange={event => { setMonth(event.target.value); setResult(null) }}>
+          {months.map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+      </label>}
       <label>Imunobiológico
         <select value={vaccineCode} onChange={event => setVaccineCode(event.target.value)}>
           <option value="">Todos os códigos</option>
@@ -88,12 +102,12 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
           {(result?.doseTypes || []).map(item => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}
         </select>
       </label>
-      <label>Faixa etária
+      {dataset !== 'recent' && <label>Faixa etária
         <select value={ageGroup} onChange={event => setAgeGroup(event.target.value)}>
           <option value="">Todas</option>
           {(result?.ageGroups || []).map(item => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}
         </select>
-      </label>
+      </label>}
       <button className="primary-button" onClick={consult} disabled={loading}>
         <Search size={16}/>{loading ? 'Consultando...' : 'Consultar vacinação'}
       </button>
@@ -102,6 +116,20 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
     <div className="selection-line"><MapPin size={14}/><span>{selectedPlace}</span><span className="separator">•</span><span>{year}</span><span className="separator">•</span><span>{dataset === 'doses' ? 'Doses aplicadas' : 'Cobertura vacinal'}</span></div>
 
     {error && <div className="compare-message">{error}</div>}
+
+    {result?.dataset === 'microdata' && <>
+      <div className="history-notice"><Info size={17}/><span>Base territorial: município do estabelecimento de saúde onde a dose foi aplicada, não município de residência. Cada documento final único representa um registro de dose, não uma pessoa única.</span></div>
+      <div className="history-metrics">
+        <article><small>Registros de doses</small><strong>{formatNumber(result.summary.dosesApplied)}</strong></article>
+        <article><small>Municípios de aplicação</small><strong>{formatNumber(result.summary.municipalities)}</strong></article>
+        <article><small>Arquivos processados</small><strong>{formatNumber(result.summary.filesRead)}</strong></article>
+      </div>
+      <div className="history-grid">
+        <div className="history-table-card"><h3>Doses por imunobiológico</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Imunobiológico</th><th>Código</th><th>Registros</th></tr></thead><tbody>{(result.vaccines || []).slice(0,30).map(item => <tr key={item.code}><td>{item.name}</td><td>{item.code}</td><td>{formatNumber(item.doses)}</td></tr>)}</tbody></table></div></div>
+        <div className="history-table-card"><h3>Tipos de dose</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Tipo</th><th>Código</th><th>Registros</th></tr></thead><tbody>{(result.doseTypes || []).slice(0,20).map(item => <tr key={item.code}><td>{item.name}</td><td>{item.code}</td><td>{formatNumber(item.doses)}</td></tr>)}</tbody></table></div></div>
+      </div>
+      {!municipality && <div className="history-table-card"><h3>Municípios com mais aplicações</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Município do estabelecimento</th><th>Código IBGE</th><th>Registros</th></tr></thead><tbody>{(result.municipalities || []).slice(0,25).map(item => <tr key={item.municipalityCode}><td>{municipalityName(item.municipalityCode, municipalities)}</td><td>{item.municipalityCode}</td><td>{formatNumber(item.doses)}</td></tr>)}</tbody></table></div></div>}
+    </>}
 
     {result?.dataset === 'doses' && <>
       <div className="history-metrics">
@@ -149,7 +177,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
       </div>}
     </>}
 
-    {result && <div className="source-note"><Database size={14}/><span>Origem oficial declarada: {result.source.originalFile || 'DATASUS / SI-PNI'} · Arquivo Parquet redistribuído pelo <a href={result.source.mirrorRepository || 'https://github.com/SidneyBissoli/healthbr-data'} target="_blank" rel="noreferrer">healthbr-data</a> (CC-BY 4.0) · Processado em {String(result.source.processingTimestamp || '').slice(0,10)}. Os valores são da série histórica DPNI/CPNI, não dos microdados de 2020+.</span></div>}
+    {result && <div className="source-note"><Database size={14}/><span>Origem oficial declarada: {result.source.originalFile || result.source.originalSource || 'DATASUS / SI-PNI'} · Arquivo Parquet redistribuído pelo <a href={result.source.mirrorRepository || 'https://github.com/SidneyBissoli/healthbr-data'} target="_blank" rel="noreferrer">healthbr-data</a> (CC-BY 4.0) · Processado em {String(result.source.processingTimestamp || '').slice(0,10)}. Os valores são da série histórica DPNI/CPNI, não dos microdados de 2020+.</span></div>}
     <div className="history-footnote">As doses são quantidades registradas, não número de pessoas vacinadas. Os percentuais de cobertura são exibidos por imunobiológico e município; não são somados entre vacinas. Os códigos municipais antigos foram normalizados para os seis primeiros dígitos IBGE.</div>
   </section>
 }
