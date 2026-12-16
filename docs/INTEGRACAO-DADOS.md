@@ -102,3 +102,55 @@ O formulário SI-PNI de doses aplicadas apresenta filtros por UF, município, an
 O DATASUS alerta que os dados de cobertura e doses aplicadas estão em fase de revisão. Por isso, não se deve tratar a consulta como uma série definitiva sem indicar a data de extração e as ressalvas metodológicas. Fonte: https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/
 
 **Decisão:** não implementar scraping não confiável nem somar arquivos gigantes em memória no Render Free. Manter vacinação como `null` no painel, disponibilizar os relatórios oficiais e priorizar uma ingestão controlada (arquivo agregado exportado pelo SI-PNI/Tabnet ou pipeline externo com armazenamento e processamento adequados), com validação de município, imunobiológico, dose, período e data de carga antes de liberar os indicadores.
+
+
+### Rodada ampliada de testes — 16/12/2026
+
+**Testes positivos em produção:**
+
+- Mapa nacional: HTTP 200, 27 UFs.
+- Mapa da Bahia: HTTP 200, 417 municípios.
+- Lista de municípios da Bahia: HTTP 200, 417 registros.
+- Dengue BA 2025: HTTP 200, 64.980 casos, 46 óbitos, 26 em investigação, 12 competências mensais.
+- Dengue Salvador (código IBGE 2927408) 2025: HTTP 200, 7.097 casos, 6 óbitos.
+- Chikungunya BA 2025: HTTP 200, 2.540 casos e 2 óbitos.
+- Zika BA 2025: HTTP 200, 353 casos e 1 óbito.
+- Todas as doenças integradas BA 2025: HTTP 200, 67.873 casos, 49 óbitos e 32 em investigação.
+- Dengue BA 2026: HTTP 200, 56.441 casos, 52 óbitos e 18 em investigação.
+- Chikungunya BA 2026: HTTP 200, 13.962 casos e 6 óbitos.
+- Zika BA 2026: HTTP 200, 285 casos; a fonte retornou 11 competências com registros.
+- Todas as doenças integradas BA 2026: HTTP 200, 70.688 casos, 58 óbitos e 20 em investigação.
+- Comparação de estados BA × SP para dengue em 2025 e 2026: HTTP 200.
+- Comparação de municípios Salvador × Feira de Santana para dengue em 2025: HTTP 200.
+- Comparação municipal para Zika em 2026: HTTP 200.
+- Catálogo de fontes, lista de recursos PNI e relatórios públicos: rotas HTTP 200.
+- Arquivos mensais PNI: 12/12 em 2025 e 12/12 em 2026 disponíveis no armazenamento oficial.
+
+**Testes de validação/erro:**
+
+- UF inválida: HTTP 400.
+- Código municipal inválido: HTTP 400.
+- Ano fora do período integrado: HTTP 400.
+- Comparação de território com ele mesmo: HTTP 400.
+- Tuberculose ainda sem mapeamento SINAN: HTTP 501 com mensagem de integração pendente (comportamento esperado).
+
+**Dependências externas não aprovadas:**
+
+- `GET /api/sources/vaccination/2025` e `/2026`: HTTP 502 `ECONNREFUSED` no host da API DEMAS.
+- `GET /api/sources/pni/sipni-form`: HTTP 502 `UND_ERR_CONNECT_TIMEOUT` ao acessar o SI-PNI a partir do Render.
+- Relatório de doses mensais do SI-PNI e relatório de cobertura de influenza podem expirar por timeout; a disponibilidade varia entre consultas.
+- O Supabase respondeu que o banco não estava acessível durante a tentativa de listar tabelas. Nenhuma alteração foi feita no banco.
+
+**Automação:** GitHub Actions, workflow `CI — Saúde em Dados`, execução #61 para o commit de documentação concluída com sucesso. As etapas `Test backend` e `Build frontend` foram aprovadas.
+
+**Deploys verificados:** Render backend no estado `live`; Vercel frontend no estado `READY` para o commit `59225b3`.
+
+### Possível espelho de dados PNI para futura ingestão
+
+Foi identificado o projeto comunitário `SidneyBissoli/healthbr-data`, que publica SI-PNI em Parquet e documenta manifestos por partição com URL da fonte do Ministério, hash de origem, contagem de registros e hash dos Parquets. O projeto declara que os valores lógicos correspondem aos arquivos do Ministério e publica a redistribuição sob CC-BY 4.0.
+
+- Repositório: https://github.com/SidneyBissoli/healthbr-data
+- Documentação da política de proveniência: https://github.com/SidneyBissoli/healthbr-data/blob/master/docs/policy-reproducibility-pt.md
+- Domínio de dados: https://data.sidneybissoli.com/
+
+**Status:** candidato técnico de terceiros, não fonte primária nem integração aprovada. Antes de usar em produção, é necessário auditar o manifesto específico dos dados de vacinação, conferir a origem oficial, os hashes/contagens e a licença aplicável aos dados redistribuídos. Nenhuma chamada ou credencial desse serviço foi adicionada ao backend. As doses PNI seguem sem consolidação no painel.
