@@ -87,6 +87,47 @@ app.get('/api/sources/swagger', async (_req, res) => {
   } catch (error) { sourceError(res, error) }
 })
 
+// Extrai do Swagger somente os metadados das rotas usadas pelo painel.
+app.get('/api/sources/metadata', async (_req, res) => {
+  try {
+    const swagger = await fetchOfficial('/static/swagger.json')
+    const wanted = [
+      ...Object.entries(sourceRoutes).map(([disease, path]) => ({ key: disease, path })),
+      ...[2020,2021,2022,2023,2024,2025,2026].map(year => ({ key: 'vaccination-' + year, path: '/vacinacao/doses-aplicadas-pni-' + year }))
+    ]
+    const operations = wanted.map(item => {
+      const operation = swagger.paths?.[item.path]?.get
+      if (!operation) return { ...item, availableInSwagger: false, parameters: [], responses: {} }
+      return {
+        ...item,
+        availableInSwagger: true,
+        operationId: operation.operationId || null,
+        summary: operation.summary || operation.description || null,
+        parameters: (operation.parameters || []).map(parameter => ({
+          name: parameter.name,
+          in: parameter.in,
+          required: Boolean(parameter.required),
+          type: parameter.type || parameter.schema?.type || null,
+          format: parameter.format || parameter.schema?.format || null,
+          description: parameter.description || null,
+          enum: parameter.enum || null
+        })),
+        responses: Object.fromEntries(Object.entries(operation.responses || {}).map(([code, response]) => [code, {
+          description: response.description || null,
+          schema: response.schema || null
+        }]))
+      }
+    })
+    res.json({
+      status: 'ok',
+      source: officialBase + '/static/swagger.json',
+      swaggerVersion: swagger.swagger || swagger.openapi || null,
+      info: swagger.info || {},
+      operations
+    })
+  } catch (error) { sourceError(res, error) }
+})
+
 app.get('/api/sources/arboviroses/:disease', async (req, res) => {
   const disease = String(req.params.disease || '').toLowerCase()
   const path = sourceRoutes[disease]
