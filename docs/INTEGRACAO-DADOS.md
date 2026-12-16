@@ -44,9 +44,17 @@ A API DEMAS/Swagger foi catalogada, mas a conexão HTTP ao host da API recusou c
 
 - Indicadores reais integrados: dengue, chikungunya e zika (2025 e 2026).
 - Febre amarela, COVID-19, tuberculose, hanseníase, malária, influenza e outros agravos ainda não possuem agregação implementada.
-- Vacinação PNI ainda não está integrada ao painel.
+- **PNI:** a API DEMAS em `apidadosabertos.saude.gov.br` e o host legado `covid-insumos.saude.gov.br` recusaram conexão a partir do Render. Os arquivos mensais CSV do PNI no S3 estão publicados, mas os arquivos de 2025/2026 medidos nesta etapa variam aproximadamente de 0,7 GB a 4,9 GB comprimidos por mês. Não são processados no Render Free para evitar reinicializações por falta de memória; por isso `vaccinations` permanece `null` e não é exibido como zero.
 - Os óbitos em investigação são exibidos separadamente e não somados aos óbitos pelo agravo.
 - Os arquivos SINAN podem ser preliminares e sofrer revisões; os resultados devem ser interpretados conforme a data de atualização da fonte.
+
+## Vacinação PNI
+
+- Catálogo oficial: https://dadosabertos.saude.gov.br/dataset/doses-aplicadas-pelo-programa-de-nacional-de-imunizacoes-pni-2026
+- Arquivos mensais CSV seguem o padrão `https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/PNI/csv/vacinacao_{mes}_{ano}_csv.zip`.
+- Painel oficial de cobertura vacinal: https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html
+- DATASUS — Imunizações desde 1994: https://datasus.saude.gov.br/acesso-a-informacao/imunizacoes-desde-1994/.
+- O painel Saúde em Dados mantém o indicador de doses sem valor enquanto não houver uma fonte agregada que possa ser processada com segurança. Os links oficiais são apresentados na interface.
 
 ## Deploy
 
