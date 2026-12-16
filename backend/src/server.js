@@ -4,7 +4,7 @@ import cors from 'cors'
 
 const app = express()
 const port = process.env.PORT || 3333
-const officialBase = (process.env.MINISTERIO_API_BASE || 'https://covid-insumos.saude.gov.br').replace(/\/$/, '')
+const officialBase = (process.env.MINISTERIO_API_BASE || 'https://apidadosabertos.saude.gov.br/v1').replace(/\/$/, '')
 const officialApi = (process.env.MINISTERIO_API_PATH || '').replace(/\/$/, '')
 
 app.use(cors({ origin: process.env.FRONTEND_ORIGIN?.split(',') || true }))
