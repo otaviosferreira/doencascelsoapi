@@ -8,7 +8,7 @@ const states = [
   ['AC','Acre'],['AL','Alagoas'],['AP','Amapá'],['AM','Amazonas'],['BA','Bahia'],['CE','Ceará'],['DF','Distrito Federal'],['ES','Espírito Santo'],['GO','Goiás'],['MA','Maranhão'],['MT','Mato Grosso'],['MS','Mato Grosso do Sul'],['MG','Minas Gerais'],['PA','Pará'],['PB','Paraíba'],['PR','Paraná'],['PE','Pernambuco'],['PI','Piauí'],['RJ','Rio de Janeiro'],['RN','Rio Grande do Norte'],['RS','Rio Grande do Sul'],['RO','Rondônia'],['RR','Roraima'],['SC','Santa Catarina'],['SP','São Paulo'],['SE','Sergipe'],['TO','Tocantins']
 ]
 const diseases = ['Todas as doenças','Dengue','Chikungunya','Zika','Febre amarela','COVID-19','Tuberculose','Hanseníase','Malária','Influenza']
-const years = ['Todos os anos','2026','2025','2024','2023','2022']
+const years = ['2026','2025','2024','2023','2022','2021','2020']
 
 function Metric({ label, value, detail, icon: Icon }) {
   return <article className="metric"><div className="metric-top"><span>{label}</span><Icon size={18}/></div><strong>{value}</strong><small>{detail}</small></article>
@@ -18,7 +18,7 @@ export default function App() {
   const [state, setState] = useState('BA')
   const [municipality, setMunicipality] = useState('')
   const [disease, setDisease] = useState('Todas as doenças')
-  const [year, setYear] = useState('Todos os anos')
+  const [year, setYear] = useState('2026')
   const [municipalities, setMunicipalities] = useState([])
   const [summary, setSummary] = useState(null)
   const [comparison, setComparison] = useState({ a: 'BA', b: 'SP' })
@@ -78,12 +78,12 @@ export default function App() {
         <div className="section-heading"><div><span className="eyebrow">CONSULTA TERRITORIAL</span><h2>Encontre os indicadores</h2></div><span className="filter-hint"><Search size={15}/> Filtre os dados abaixo</span></div>
         <div className="filters">
           <label>Estado<select value={state} onChange={e => {setState(e.target.value);setMunicipality('')}}>{states.map(s => <option value={s[0]} key={s[0]}>{s[1]} ({s[0]})</option>)}</select></label>
-          <label>Município<select value={municipality} onChange={e => setMunicipality(e.target.value)}><option value="">Todos os municípios</option>{municipalities.map(m => <option key={m.id || m.name} value={m.name}>{m.name}</option>)}</select></label>
+          <label>Município<select value={municipality} onChange={e => setMunicipality(e.target.value)}><option value="">Todos os municípios</option>{municipalities.map(m => <option key={m.id || m.name} value={m.id}>{m.name}</option>)}</select></label>
           <label>Doença<select value={disease} onChange={e => setDisease(e.target.value)}>{diseases.map(d => <option key={d}>{d}</option>)}</select></label>
           <label>Período<select value={year} onChange={e => setYear(e.target.value)}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
           <button className="primary-button" onClick={loadData} disabled={loading}><Search size={17}/>{loading ? 'Consultando...' : 'Consultar dados'}</button>
         </div>
-        <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipality || stateName}</b>, {stateName}</span><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></div>
+        <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipalities.find(m => m.id === municipality)?.name || stateName}</b>, {stateName}</span><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></div>
       </section>
 
       {tab === 'visao-geral' && <MapPanel api={API} selectedState={state} onSelectState={setState} selectedMunicipality={municipality} onSelectMunicipality={setMunicipality}/>}
