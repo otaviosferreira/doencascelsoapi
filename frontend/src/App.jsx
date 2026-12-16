@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDownUp, BarChart3, ChevronDown, MapPin, Search, ShieldCheck, Syringe } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import MapPanel from './MapPanel'
+import VaccinationPanel from './VaccinationPanel'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3333/api'
 const states = [
@@ -79,38 +80,41 @@ export default function App() {
       <div className="side-label">PAINEL</div>
       <button className={tab === 'visao-geral' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('visao-geral')}><BarChart3 size={18}/> Visão geral</button>
       <button className={tab === 'comparar' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('comparar')}><ArrowDownUp size={18}/> Comparar regiões</button>
+      <button className={tab === 'vacinacao' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('vacinacao')}><Syringe size={18}/> Vacinação histórica</button>
       <div className="side-note"><ShieldCheck size={17}/><p>Dados públicos para apoiar a compreensão dos indicadores de saúde no Brasil.</p></div>
       <div className="sidebar-footer">Fontes oficiais · Ministério da Saúde</div>
     </aside>
     <main className="main">
       <header className="topbar"><div><span className="eyebrow">MONITORAMENTO EPIDEMIOLÓGICO</span><h1>Saúde em Dados</h1><p>Explore indicadores de doenças e vacinação por território.</p></div><div className="live-pill"><span/> Painel de consulta</div></header>
       <section className="filter-panel">
-        <div className="section-heading"><div><span className="eyebrow">CONSULTA TERRITORIAL</span><h2>Encontre os indicadores</h2></div><span className="filter-hint"><Search size={15}/> Filtre os dados abaixo</span></div>
+        <div className="section-heading"><div><span className="eyebrow">{tab === 'vacinacao' ? 'TERRITÓRIO DA VACINAÇÃO' : 'CONSULTA TERRITORIAL'}</span><h2>{tab === 'vacinacao' ? 'Escolha o recorte territorial' : 'Encontre os indicadores'}</h2></div><span className="filter-hint"><Search size={15}/> Filtre os dados abaixo</span></div>
         <div className="filters">
           <label>Estado<select value={state} onChange={e => {setState(e.target.value);setMunicipality('')}}>{states.map(s => <option value={s[0]} key={s[0]}>{s[1]} ({s[0]})</option>)}</select></label>
           <label>Município<select value={municipality} onChange={e => setMunicipality(e.target.value)}><option value="">Todos os municípios</option>{municipalities.map(m => <option key={m.id || m.name} value={m.id}>{m.name}</option>)}</select></label>
-          <label>Doença<select value={disease} onChange={e => setDisease(e.target.value)}>{diseases.map(d => <option key={d}>{d}</option>)}</select></label>
-          <label>Período<select value={year} onChange={e => setYear(e.target.value)}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
-          <button className="primary-button" onClick={loadData} disabled={loading}><Search size={17}/>{loading ? 'Consultando...' : 'Consultar dados'}</button>
+          {tab !== 'vacinacao' && <>
+            <label>Doença<select value={disease} onChange={e => setDisease(e.target.value)}>{diseases.map(d => <option key={d}>{d}</option>)}</select></label>
+            <label>Período<select value={year} onChange={e => setYear(e.target.value)}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
+            <button className="primary-button" onClick={loadData} disabled={loading}><Search size={17}/>{loading ? 'Consultando...' : 'Consultar dados'}</button>
+          </>}
         </div>
-        <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipalities.find(m => m.id === municipality)?.name || stateName}</b>, {stateName}</span><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></div>
+        <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipalities.find(m => m.id === municipality)?.name || stateName}</b>, {stateName}</span>{tab !== 'vacinacao' && <><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></>}</div>
       </section>
 
       {tab === 'visao-geral' && <MapPanel api={API} selectedState={state} onSelectState={setState} selectedMunicipality={municipality} onSelectMunicipality={setMunicipality}/>}
 
       {tab === 'visao-geral' ? <>
-        {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>Atualmente, os indicadores reais integrados são Dengue, Chikungunya e Zika. Outros agravos e vacinação ainda não possuem consolidação disponível; nenhum valor é estimado.</small></section>}
+        {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>Atualmente, os indicadores epidemiológicos integrados são Dengue, Chikungunya e Zika. A vacinação histórica de 1994 a 2019 está disponível na aba “Vacinação histórica”; os microdados a partir de 2020 continuam em validação.</small></section>}
         <div className="metrics-grid">
           <Metric label="Casos prováveis" value={summary?.totals?.cases ?? '—'} detail="Notificações não descartadas no SINAN" icon={Activity}/>
           <Metric label="Óbitos pelo agravo" value={summary?.totals?.deaths ?? '—'} detail={summary?.totals?.deathsUnderInvestigation != null ? `${summary.totals.deathsUnderInvestigation} em investigação` : "Conforme evolução no SINAN"} icon={Activity}/>
-          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="PNI ainda não consolidado nesta consulta" icon={Syringe}/>
+          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Série histórica 1994–2019 na aba Vacinação" icon={Syringe}/>
           <Metric label="Municípios com registros" value={summary?.totals?.municipalities ?? '—'} detail="Com notificações no recorte" icon={MapPin}/>
         </div>
         <section className="content-card vaccination-notice">
           <div>
             <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES</span>
-            <h2>Dados de vacinação em integração</h2>
-            <p>O Ministério da Saúde disponibiliza relatórios agregados por município e estado. O relatório SI-PNI permite filtrar UF, município, ano, estratégia, produto e dose, com totalização mensal. Estamos validando a automatização da consulta desses formulários oficiais; até concluir essa etapa, o painel não apresenta totais de vacinação incompletos ou estimados.</p>
+            <h2>Vacinação histórica disponível</h2>
+            <p>O painel já consulta doses aplicadas e cobertura vacinal do SI-PNI entre 1994 e 2019, com filtros por estado, município, ano, imunobiológico, tipo de dose e faixa etária. Abra a aba “Vacinação histórica” para consultar a série. Os microdados de 2020 em diante seguem em uma etapa separada de validação.</p>
             <div className="vaccination-links">
               <a href="https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf" target="_blank" rel="noreferrer">SI-PNI: doses aplicadas por mês e município ↗</a>
               <a href="https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html" target="_blank" rel="noreferrer">Painel oficial de cobertura vacinal ↗</a>
@@ -121,7 +125,7 @@ export default function App() {
         <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">{summary?.status === 'ok' ? 'SINAN · atualizado em 28/11/2026' : 'Aguardando consulta'}</span></div>
           {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Selecione os filtros e clique em “Consultar dados” para carregar a série mensal oficial.</p></div>}
         </section>
-      </> : <section className="content-card compare-card">
+      </> : tab === 'comparar' ? <section className="content-card compare-card">
         <div className="card-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Compare territórios</h2><p>Compare os indicadores do mesmo agravo e período em dois territórios.</p></div></div>
         <div className="compare-type-switch">
           <button className={comparisonType === 'state' ? 'selected' : ''} onClick={() => {setComparisonType('state');setCompareData(null)}}>Estados</button>
@@ -155,7 +159,7 @@ export default function App() {
           <p className="compare-difference">Diferença de casos: <b>{Math.abs(compareData.data[0].totals.cases - compareData.data[1].totals.cases).toLocaleString('pt-BR')}</b></p>
         </div>}
         {compareData && compareData.status !== 'ok' && <div className="compare-message">{compareData.message || 'Não foi possível concluir a comparação.'}</div>}
-      </section>}
+      </section> : <VaccinationPanel api={API} state={state} municipality={municipality} municipalities={municipalities}/>}
       <footer className="status-footer"><span className="status-dot"/>{message}<span className="footer-right">Saúde em Dados · Brasil</span></footer>
     </main>
   </div>
