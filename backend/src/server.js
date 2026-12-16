@@ -165,8 +165,9 @@ async function loadSinanAggregate(disease, year) {
       const stateCode = String(row.SG_UF || '').padStart(2, '0')
       if (!ibgeCodeToUf[stateCode]) return
       const municipalityCode = String(row.ID_MN_RESI || '').replace(/\D/g, '').slice(0, 6).padStart(6, '0')
-      const dateValue = row.DT_NOTIFIC || row.DT_SIN_PRI
+      const dateValue = row.DT_SIN_PRI || row.DT_NOTIFIC
       const parsedDate = dateValue ? new Date(dateValue) : null
+      if (parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.getUTCFullYear() !== year) return
       const month = parsedDate && !Number.isNaN(parsedDate.getTime())
         ? parsedDate.getUTCFullYear() + '-' + String(parsedDate.getUTCMonth() + 1).padStart(2, '0')
         : null
@@ -256,7 +257,7 @@ async function inspectSinanParquet(disease, year = 2026) {
 app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
   const disease = String(req.params.disease || '').toLowerCase()
   const year = Number(req.query.year || 2026)
-  if (!sinanParquetUrl(disease, year) || year !== 2026) return res.status(400).json({ status: 'error', message: 'Agravo disponível atualmente: ano de 2026.' })
+  if (!sinanParquetUrl(disease, year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Agravo ou ano fora do período integrado (2025–2026).' })
   try {
     const data = await inspectSinanParquet(disease, year)
     res.json({ status: 'ok', disease, year, data })
@@ -374,7 +375,7 @@ app.get('/api/indicators', async (req, res) => {
   const year = Number(req.query.year || 2026)
   if (!states.some(([code]) => code === state)) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
   if (municipality && municipality.length !== 6 && municipality.length !== 7) return res.status(400).json({ status: 'error', message: 'O município deve ser enviado com o código IBGE de 6 ou 7 dígitos.' })
-  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano disponível atualmente: 2026.' })
+  if (!Number.isInteger(year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2025–2026).' })
 
   const diseaseMap = {
     'Todas as doenças': ['dengue','chikungunya','zika'],
@@ -463,7 +464,7 @@ app.get('/api/compare', async (req, res) => {
     return res.status(400).json({ status: 'error', message: 'Selecione dois códigos IBGE de município válidos.' })
   }
   if (a === b) return res.status(400).json({ status: 'error', message: 'Selecione dois territórios diferentes para comparar.' })
-  if (!Number.isInteger(year) || year < 2020 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2020–2026).' })
+  if (!Number.isInteger(year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2025–2026).' })
 
   try {
     const comparisons = []
