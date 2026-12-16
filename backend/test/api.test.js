@@ -94,3 +94,11 @@ test('rejeita UF inválida ao solicitar malha territorial', async () => {
   const response = await fetch(baseUrl + '/api/territories/map?state=XX')
   assert.equal(response.status, 400)
 })
+
+test('carrega a malha municipal oficial da Bahia no IBGE', { timeout: 30000 }, async () => {
+  const response = await fetch(baseUrl + '/api/territories/map?state=BA')
+  const body = await response.json()
+  assert.equal(response.status, 200, body.message || body.detail || 'Falha ao consultar malha do IBGE')
+  assert.equal(body.data?.type, 'FeatureCollection')
+  assert.ok(body.data.features.length > 0)
+})
