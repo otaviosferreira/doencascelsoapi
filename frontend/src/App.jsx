@@ -1,0 +1,102 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, ArrowDownUp, BarChart3, ChevronDown, MapPin, Search, ShieldCheck, Syringe } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+
+const API = import.meta.env.VITE_API_URL || 'http://localhost:3333/api'
+const states = [
+  ['AC','Acre'],['AL','Alagoas'],['AP','Amapá'],['AM','Amazonas'],['BA','Bahia'],['CE','Ceará'],['DF','Distrito Federal'],['ES','Espírito Santo'],['GO','Goiás'],['MA','Maranhão'],['MT','Mato Grosso'],['MS','Mato Grosso do Sul'],['MG','Minas Gerais'],['PA','Pará'],['PB','Paraíba'],['PR','Paraná'],['PE','Pernambuco'],['PI','Piauí'],['RJ','Rio de Janeiro'],['RN','Rio Grande do Norte'],['RS','Rio Grande do Sul'],['RO','Rondônia'],['RR','Roraima'],['SC','Santa Catarina'],['SP','São Paulo'],['SE','Sergipe'],['TO','Tocantins']
+]
+const diseases = ['Todas as doenças','Dengue','COVID-19','Tuberculose','Hanseníase','Malária','Influenza']
+const years = ['Todos os anos','2026','2025','2024','2023','2022']
+
+function Metric({ label, value, detail, icon: Icon }) {
+  return <article className="metric"><div className="metric-top"><span>{label}</span><Icon size={18}/></div><strong>{value}</strong><small>{detail}</small></article>
+}
+
+export default function App() {
+  const [state, setState] = useState('BA')
+  const [municipality, setMunicipality] = useState('')
+  const [disease, setDisease] = useState('Todas as doenças')
+  const [year, setYear] = useState('Todos os anos')
+  const [municipalities, setMunicipalities] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [comparison, setComparison] = useState({ a: 'BA', b: 'SP' })
+  const [compareData, setCompareData] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('Aguardando conexão com a fonte oficial de dados.')
+  const [tab, setTab] = useState('visao-geral')
+
+  useEffect(() => {
+    fetch(API + '/health').then(r => r.json()).then(() => setMessage('API do projeto conectada.')).catch(() => setMessage('API do projeto ainda não está disponível. Inicie o backend para carregar dados oficiais.'))
+  }, [])
+
+  useEffect(() => {
+    fetch(API + '/territories/municipalities?state=' + state)
+      .then(r => r.json()).then(d => setMunicipalities(d.data || []))
+      .catch(() => setMunicipalities([]))
+  }, [state])
+
+  async function loadData() {
+    setLoading(true)
+    setSummary(null)
+    try {
+      const params = new URLSearchParams({ state, disease, year })
+      if (municipality) params.set('municipality', municipality)
+      const response = await fetch(API + '/indicators?' + params)
+      const result = await response.json()
+      setSummary(result)
+      setMessage(result.message || 'Consulta concluída.')
+    } catch {
+      setMessage('Não foi possível consultar o backend. Verifique se a API está publicada e configurada.')
+    } finally { setLoading(false) }
+  }
+
+  async function compare() {
+    try {
+      const params = new URLSearchParams({ a: comparison.a, b: comparison.b, disease, year })
+      const response = await fetch(API + '/compare?' + params)
+      setCompareData(await response.json())
+    } catch { setCompareData({ status: 'unavailable', message: 'Não foi possível consultar a comparação.' }) }
+  }
+
+  const stateName = useMemo(() => states.find(s => s[0] === state)?.[1] || state, [state])
+  const chartData = summary?.series || []
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Activity size={22}/></div><div><b>Saúde<span> em Dados</span></b><small>BRASIL · PAINEL PÚBLICO</small></div></div>
+      <div className="side-label">PAINEL</div>
+      <button className={tab === 'visao-geral' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('visao-geral')}><BarChart3 size={18}/> Visão geral</button>
+      <button className={tab === 'comparar' ? 'nav-item active' : 'nav-item'} onClick={() => setTab('comparar')}><ArrowDownUp size={18}/> Comparar regiões</button>
+      <div className="side-note"><ShieldCheck size={17}/><p>Dados públicos para apoiar a compreensão dos indicadores de saúde no Brasil.</p></div>
+      <div className="sidebar-footer">Fontes oficiais · Ministério da Saúde</div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><div><span className="eyebrow">MONITORAMENTO EPIDEMIOLÓGICO</span><h1>Saúde em Dados</h1><p>Explore indicadores de doenças e vacinação por território.</p></div><div className="live-pill"><span/> Painel de consulta</div></header>
+      <section className="filter-panel">
+        <div className="section-heading"><div><span className="eyebrow">CONSULTA TERRITORIAL</span><h2>Encontre os indicadores</h2></div><span className="filter-hint"><Search size={15}/> Filtre os dados abaixo</span></div>
+        <div className="filters">
+          <label>Estado<select value={state} onChange={e => {setState(e.target.value);setMunicipality('')}}>{states.map(s => <option value={s[0]} key={s[0]}>{s[1]} ({s[0]})</option>)}</select></label>
+          <label>Município<select value={municipality} onChange={e => setMunicipality(e.target.value)}><option value="">Todos os municípios</option>{municipalities.map(m => <option key={m.id || m.name} value={m.name}>{m.name}</option>)}</select></label>
+          <label>Doença<select value={disease} onChange={e => setDisease(e.target.value)}>{diseases.map(d => <option key={d}>{d}</option>)}</select></label>
+          <label>Período<select value={year} onChange={e => setYear(e.target.value)}>{years.map(y => <option key={y}>{y}</option>)}</select></label>
+          <button className="primary-button" onClick={loadData} disabled={loading}><Search size={17}/>{loading ? 'Consultando...' : 'Consultar dados'}</button>
+        </div>
+        <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipality || stateName}</b>, {stateName}</span><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></div>
+      </section>
+
+      {tab === 'visao-geral' ? <>
+        <div className="metrics-grid">
+          <Metric label="Casos registrados" value={summary?.totals?.cases ?? '—'} detail="No recorte selecionado" icon={Activity}/>
+          <Metric label="Óbitos registrados" value={summary?.totals?.deaths ?? '—'} detail="No recorte selecionado" icon={Activity}/>
+          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Quando disponível na fonte" icon={Syringe}/>
+          <Metric label="Municípios no recorte" value={summary?.totals?.municipalities ?? '—'} detail="Cobertura territorial" icon={MapPin}/>
+        </div>
+        <section className="content-card chart-card"><div className="card-heading"><div><span className="eyebrow">SÉRIE HISTÓRICA</span><h2>Casos por período</h2></div><span className="source-tag">Dados consultados</span></div>
+          {chartData.length ? <div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#26364a"/><XAxis dataKey="period" stroke="#8fa1b8"/><YAxis stroke="#8fa1b8"/><Tooltip contentStyle={{background:'#101d2d',border:'1px solid #293b51',borderRadius:10}}/><Bar dataKey="cases" fill="#27b6a5" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></div> : <div className="empty-chart"><div className="empty-icon"><BarChart3 size={25}/></div><b>Nenhuma série carregada</b><p>Selecione os filtros e clique em “Consultar dados”. Os gráficos serão preenchidos quando a fonte oficial retornar registros válidos.</p></div>}
+        </section>
+      </> : <section className="content-card compare-card"><div className="card-heading"><div><span className="eyebrow">ANÁLISE COMPARATIVA</span><h2>Compare estados</h2><p>Selecione dois estados para consultar os mesmos indicadores lado a lado.</p></div></div><div className="compare-controls"><label>Primeiro estado<select value={comparison.a} onChange={e=>setComparison({...comparison,a:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><div className="versus">VS</div><label>Segundo estado<select value={comparison.b} onChange={e=>setComparison({...comparison,b:e.target.value})}>{states.map(s=><option value={s[0]} key={s[0]}>{s[1]}</option>)}</select></label><button className="primary-button" onClick={compare}>Comparar</button></div>{compareData && <pre className="result-json">{JSON.stringify(compareData,null,2)}</pre>}</section>}
+      <footer className="status-footer"><span className="status-dot"/>{message}<span className="footer-right">Saúde em Dados · Brasil</span></footer>
+    </main>
+  </div>
+}
