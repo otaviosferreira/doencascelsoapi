@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowDownUp, BarChart3, ChevronDown, MapPin, Search, ShieldCheck, Syringe } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import MapPanel from './MapPanel'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3333/api'
 const states = [
@@ -84,6 +85,8 @@ export default function App() {
         </div>
         <div className="selection-line"><MapPin size={14}/><span>Exibindo recorte de <b>{municipality || stateName}</b>, {stateName}</span><span className="separator">•</span><span>{disease}</span><span className="separator">•</span><span>{year}</span></div>
       </section>
+
+      {tab === 'visao-geral' && <MapPanel api={API} selectedState={state} onSelectState={setState} selectedMunicipality={municipality} onSelectMunicipality={setMunicipality}/>}
 
       {tab === 'visao-geral' ? <>
         {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>As rotas oficiais foram identificadas. A consolidação só será ativada após validar no Swagger os filtros e os campos retornados pela fonte.</small></section>}
