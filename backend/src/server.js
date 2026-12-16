@@ -97,6 +97,50 @@ app.get('/api/territories/municipalities', async (req, res) => {
 })
 
 // Catálogo baseado nas operações publicadas na documentação Swagger do DEMAS.
+const sinanParquetSources = {
+  dengue: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Dengue/parquet/DENGBR26.parquet.zip',
+  chikungunya: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Chikungunya/parquet/CHIKBR26.parquet.zip',
+  zika: 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/Zikavirus/parquet/ZIKABR26.parquet.zip'
+}
+
+async function inspectSinanParquet(disease) {
+  const url = sinanParquetSources[disease]
+  if (!url) throw new Error('Base SINAN Parquet não cadastrada para este agravo.')
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
+  if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
+  const zipped = new Uint8Array(await response.arrayBuffer())
+  const { unzipSync } = await import('fflate')
+  const { parquetMetadata, parquetSchema, parquetReadObjects } = await import('hyparquet')
+  const entries = unzipSync(zipped)
+  const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
+  if (!entry) throw new Error('O ZIP oficial não contém arquivo Parquet.')
+  const bytes = entry[1]
+  const parquetBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  const metadata = parquetMetadata(parquetBuffer)
+  const schema = parquetSchema(metadata)
+  const sample = await parquetReadObjects({ file: parquetBuffer, rowStart: 0, rowEnd: 3 })
+  return {
+    source: url,
+    archiveBytes: zipped.byteLength,
+    parquetFile: entry[0],
+    parquetBytes: bytes.byteLength,
+    rowCount: Number(metadata.num_rows),
+    columns: (schema.children || []).map(column => column.element?.name).filter(Boolean),
+    sample
+  }
+}
+
+app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
+  const disease = String(req.params.disease || '').toLowerCase()
+  if (!sinanParquetSources[disease]) return res.status(400).json({ status: 'error', message: 'Agravo sem arquivo SINAN Parquet cadastrado.' })
+  try {
+    const data = await inspectSinanParquet(disease)
+    res.json({ status: 'ok', disease, year: 2026, data })
+  } catch (error) {
+    res.status(502).json({ status: 'source_unavailable', message: error.message, source: sinanParquetSources[disease], cause: error.cause?.code || null })
+  }
+})
+
 app.get('/api/sources/connectivity', async (_req, res) => {
   const probes = [
     { name: 'demas-api', url: officialBase + '/' },
