@@ -6,7 +6,7 @@ const API = import.meta.env.VITE_API_URL || 'http://localhost:3333/api'
 const states = [
   ['AC','Acre'],['AL','Alagoas'],['AP','Amapá'],['AM','Amazonas'],['BA','Bahia'],['CE','Ceará'],['DF','Distrito Federal'],['ES','Espírito Santo'],['GO','Goiás'],['MA','Maranhão'],['MT','Mato Grosso'],['MS','Mato Grosso do Sul'],['MG','Minas Gerais'],['PA','Pará'],['PB','Paraíba'],['PR','Paraná'],['PE','Pernambuco'],['PI','Piauí'],['RJ','Rio de Janeiro'],['RN','Rio Grande do Norte'],['RS','Rio Grande do Sul'],['RO','Rondônia'],['RR','Roraima'],['SC','Santa Catarina'],['SP','São Paulo'],['SE','Sergipe'],['TO','Tocantins']
 ]
-const diseases = ['Todas as doenças','Dengue','COVID-19','Tuberculose','Hanseníase','Malária','Influenza']
+const diseases = ['Todas as doenças','Dengue','Chikungunya','Zika','Febre amarela','COVID-19','Tuberculose','Hanseníase','Malária','Influenza']
 const years = ['Todos os anos','2026','2025','2024','2023','2022']
 
 function Metric({ label, value, detail, icon: Icon }) {
