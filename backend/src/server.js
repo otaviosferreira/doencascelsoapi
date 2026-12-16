@@ -180,26 +180,33 @@ async function loadSinanAggregate(disease, year) {
       }
     }
 
-    const pendingChunks = new Map()
-    await parquetRead({
-      file: parquetBuffer,
-      columns,
-      onChunk(chunk) {
-        const key = chunk.rowStart + ':' + chunk.rowEnd
-        let group = pendingChunks.get(key)
-        if (!group) { group = {}; pendingChunks.set(key, group) }
-        group[chunk.columnName] = chunk.columnData
-        if (columns.every(column => group[column])) {
-          const length = chunk.rowEnd - chunk.rowStart
-          for (let index = 0; index < length; index++) {
-            const row = {}
-            for (const column of columns) row[column] = group[column][index]
-            processRow(row)
+    const totalRows = Number(metadata.num_rows)
+    const batchSize = 25000
+    for (let rowStart = 0; rowStart < totalRows; rowStart += batchSize) {
+      const rowEnd = Math.min(totalRows, rowStart + batchSize)
+      const pendingChunks = new Map()
+      await parquetRead({
+        file: parquetBuffer,
+        columns,
+        rowStart,
+        rowEnd,
+        onChunk(chunk) {
+          const key = chunk.rowStart + ':' + chunk.rowEnd
+          let group = pendingChunks.get(key)
+          if (!group) { group = {}; pendingChunks.set(key, group) }
+          group[chunk.columnName] = chunk.columnData
+          if (columns.every(column => group[column])) {
+            const length = Math.min(chunk.rowEnd - chunk.rowStart, ...columns.map(column => group[column].length))
+            for (let index = 0; index < length; index++) {
+              const row = {}
+              for (const column of columns) row[column] = group[column][index]
+              processRow(row)
+            }
+            pendingChunks.delete(key)
           }
-          pendingChunks.delete(key)
         }
-      }
-    })
+      })
+    }
     return {
       disease,
       year,
