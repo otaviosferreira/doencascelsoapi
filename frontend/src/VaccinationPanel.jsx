@@ -149,7 +149,7 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
       </div>}
     </>}
 
-    {result && <div className="source-note"><Database size={14}/><span>Fonte original: {result.source.originalFile || 'DATASUS / SI-PNI'} · Processado em {String(result.source.processingTimestamp || '').slice(0,10)} · Dados históricos agregados.</span></div>}
+    {result && <div className="source-note"><Database size={14}/><span>Origem oficial declarada: {result.source.originalFile || 'DATASUS / SI-PNI'} · Arquivo Parquet redistribuído pelo <a href={result.source.mirrorRepository || 'https://github.com/SidneyBissoli/healthbr-data'} target="_blank" rel="noreferrer">healthbr-data</a> (CC-BY 4.0) · Processado em {String(result.source.processingTimestamp || '').slice(0,10)}. Os valores são da série histórica DPNI/CPNI, não dos microdados de 2020+.</span></div>}
     <div className="history-footnote">As doses são quantidades registradas, não número de pessoas vacinadas. Os percentuais de cobertura são exibidos por imunobiológico e município; não são somados entre vacinas. Os códigos municipais antigos foram normalizados para os seis primeiros dígitos IBGE.</div>
   </section>
 }
