@@ -44,7 +44,8 @@ function sourceError(res, error) {
     status: 'source_unavailable',
     message: error.name === 'TimeoutError' ? 'A fonte oficial excedeu o tempo limite.' : error.message,
     source: officialBase,
-    detail: error.sourceBody || null
+    detail: error.sourceBody || null,
+    cause: error.cause?.code || error.cause?.message || null
   })
 }
 
