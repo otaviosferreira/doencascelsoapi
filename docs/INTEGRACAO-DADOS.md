@@ -139,7 +139,7 @@ O DATASUS alerta que os dados de cobertura e doses aplicadas estão em fase de r
 - `GET /api/sources/vaccination/2025` e `/2026`: HTTP 502 `ECONNREFUSED` no host da API DEMAS.
 - `GET /api/sources/pni/sipni-form`: HTTP 502 `UND_ERR_CONNECT_TIMEOUT` ao acessar o SI-PNI a partir do Render.
 - Relatório de doses mensais do SI-PNI e relatório de cobertura de influenza podem expirar por timeout; a disponibilidade varia entre consultas.
-- O Supabase respondeu que o banco não estava acessível durante a tentativa de listar tabelas. Nenhuma alteração foi feita no banco.
+- A aplicação não depende de Supabase: frontend e backend não possuem SDK, credenciais, consultas ou persistência vinculados a esse serviço. As consultas são feitas diretamente às fontes públicas, com cache temporário no backend.
 
 **Automação:** GitHub Actions, workflow `CI — Saúde em Dados`, execução #61 para o commit de documentação concluída com sucesso. As etapas `Test backend` e `Build frontend` foram aprovadas.
 

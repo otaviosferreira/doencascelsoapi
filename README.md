@@ -2,6 +2,10 @@
 
 Plataforma web para explorar indicadores públicos de saúde no Brasil, com recortes por estado e município, filtros por doença e período, comparação territorial e visualizações.
 
+## Arquitetura sem banco de dados
+
+A aplicação funciona sem Supabase ou outro banco de dados obrigatório. O frontend (Vercel) consome a API (Render), e o backend consulta as fontes públicas, normaliza os resultados e mantém caches temporários em memória. Não configure credenciais de banco para executar ou publicar a aplicação. Se futuramente for necessário persistir histórico próprio, isso deverá ser introduzido como recurso opcional, sem bloquear as consultas às fontes públicas.
+
 ## Estrutura
 
 - `frontend/`: aplicação React + Vite.
