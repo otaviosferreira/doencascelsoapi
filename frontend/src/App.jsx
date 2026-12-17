@@ -103,18 +103,18 @@ export default function App() {
       {tab === 'visao-geral' && <MapPanel api={API} selectedState={state} onSelectState={setState} selectedMunicipality={municipality} onSelectMunicipality={setMunicipality}/>}
 
       {tab === 'visao-geral' ? <>
-        {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>Atualmente, os indicadores epidemiológicos integrados são Dengue, Chikungunya e Zika. A vacinação histórica de 1994 a 2019 está disponível na aba “Vacinação histórica”; os microdados a partir de 2020 continuam em validação.</small></section>}
+        {summary?.status === 'mapping_pending' && <section className="mapping-notice"><b>Integração em andamento — indicadores ainda não disponíveis</b><p>{summary.message}</p><small>Atualmente, os indicadores epidemiológicos integrados são Dengue, Chikungunya e Zika. A vacinação está disponível na aba “Vacinação histórica” para 2010–2026, com séries agregadas até 2019 e registros individuais agregados a partir de 2020.</small></section>}
         <div className="metrics-grid">
           <Metric label="Casos prováveis" value={summary?.totals?.cases ?? '—'} detail="Notificações não descartadas no SINAN" icon={Activity}/>
           <Metric label="Óbitos pelo agravo" value={summary?.totals?.deaths ?? '—'} detail={summary?.totals?.deathsUnderInvestigation != null ? `${summary.totals.deathsUnderInvestigation} em investigação` : "Conforme evolução no SINAN"} icon={Activity}/>
-          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Série histórica 1994–2019 na aba Vacinação" icon={Syringe}/>
+          <Metric label="Doses aplicadas" value={summary?.totals?.vaccinations ?? '—'} detail="Série de vacinação 2010–2026 na aba Vacinação" icon={Syringe}/>
           <Metric label="Municípios com registros" value={summary?.totals?.municipalities ?? '—'} detail="Com notificações no recorte" icon={MapPin}/>
         </div>
         <section className="content-card vaccination-notice">
           <div>
             <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES</span>
             <h2>Vacinação histórica disponível</h2>
-            <p>O painel já consulta doses aplicadas e cobertura vacinal do SI-PNI entre 1994 e 2019, com filtros por estado, município, ano, imunobiológico, tipo de dose e faixa etária. Abra a aba “Vacinação histórica” para consultar a série. Os microdados de 2020 em diante seguem em uma etapa separada de validação.</p>
+            <p>O painel consulta doses aplicadas e cobertura vacinal do SI-PNI entre 2010 e 2019, além dos registros de doses de 2020 a 2026. Use os filtros por estado, município, ano, imunobiológico e tipo de dose. As duas séries têm bases territoriais e metodologias diferentes e não devem ser somadas diretamente.</p>
             <div className="vaccination-links">
               <a href="https://sipni.datasus.gov.br/si-pni-web/faces/relatorio/consolidado/dosesAplicadasMensal.jsf" target="_blank" rel="noreferrer">SI-PNI: doses aplicadas por mês e município ↗</a>
               <a href="https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_MENU_COBERTURA.html" target="_blank" rel="noreferrer">Painel oficial de cobertura vacinal ↗</a>

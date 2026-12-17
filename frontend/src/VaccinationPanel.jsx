@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Syringe, Search, Database, Info, MapPin } from 'lucide-react'
 
-const historicalYears = Array.from({ length: 26 }, (_, index) => String(2019 - index))
+const historicalYears = Array.from({ length: 10 }, (_, index) => String(2019 - index))
 const recentYears = Array.from({ length: 7 }, (_, index) => String(2020 + index))
 const months = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'))
 const formatNumber = value => Number(value || 0).toLocaleString('pt-BR')
@@ -90,14 +90,14 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
       <div>
         <span className="eyebrow">PROGRAMA NACIONAL DE IMUNIZAÇÕES · SI-PNI</span>
         <h2>Vacinação por município</h2>
-        <p>Consulte a série agregada (1994–2019) e os registros mensais recentes (2020–2026).</p>
+        <p>Consulte a série agregada de 2010 a 2019 e os registros mensais recentes de 2020 a 2026.</p>
       </div>
       <span className="source-tag">DATASUS · SI-PNI</span>
     </div>
 
     <div className="history-notice">
       <Info size={17}/>
-      <span>Os dados históricos de 1994–2019 são apresentados por município no SI-PNI. Para 2023–2026, consulte o painel oficial de cobertura por residência. Os registros de 2020–2026 são agrupados pelo município do estabelecimento de aplicação; não são diretamente comparáveis nem devem ser somados à série histórica.</span>
+      <span>Os dados históricos exibidos neste painel cobrem 2010–2019 e são apresentados por município no SI-PNI. Para 2023–2026, consulte o painel oficial de cobertura por residência. Os registros de 2020–2026 são agrupados pelo município do estabelecimento de aplicação; não são diretamente comparáveis nem devem ser somados à série histórica.</span>
     </div>
 
     <div className="residence-coverage-card">
@@ -113,8 +113,8 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
     <div className="vaccination-controls">
       <label>Indicador
         <select value={dataset} onChange={event => { const next = event.target.value; setDataset(next); setYear(next === 'recent' ? '2026' : '2019'); setVaccineCode(''); setDoseCode(''); setAgeGroup(''); setResult(null) }}>
-          <option value="doses">Doses aplicadas (1994–2019)</option>
-          <option value="coverage">Cobertura vacinal (1994–2019)</option>
+          <option value="doses">Doses aplicadas (2010–2019)</option>
+          <option value="coverage">Cobertura vacinal (2010–2019)</option>
           <option value="recent">Doses recentes (2020–2026)</option>
         </select>
       </label>
