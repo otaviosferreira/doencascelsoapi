@@ -15,11 +15,10 @@ export function parseSinanDate(value) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export function parseSinanCsv(text, onRow) {
-  const source = String(text || '').replace(/^\uFEFF/, '')
-  const firstLine = source.slice(0, source.search(/[\r\n]/) < 0 ? source.length : source.search(/[\r\n]/))
-  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ','
+export function createSinanCsvParser(onRow) {
+  let buffer = ''
   let headers = null
+  let delimiter = null
   let field = ''
   let row = []
   let quoted = false
@@ -29,6 +28,7 @@ export function parseSinanCsv(text, onRow) {
     row.push(field)
     field = ''
   }
+
   function finishRow() {
     finishField()
     if (!headers) {
@@ -42,28 +42,72 @@ export function parseSinanCsv(text, onRow) {
     row = []
   }
 
-  for (let index = 0; index < source.length; index++) {
-    const character = source[index]
-    if (quoted) {
-      if (character === '"' && source[index + 1] === '"') {
-        field += '"'
-        index += 1
-      } else if (character === '"') {
-        quoted = false
+  function consume(final) {
+    if (delimiter == null) {
+      const lineEnd = buffer.search(/[\r\n]/)
+      if (lineEnd < 0 && !final) return
+      const firstLine = lineEnd < 0 ? buffer : buffer.slice(0, lineEnd)
+      const normalized = firstLine.replace(/^\uFEFF/, '')
+      delimiter = (normalized.match(/;/g) || []).length > (normalized.match(/,/g) || []).length ? ';' : ','
+    }
+
+    let index = 0
+    while (index < buffer.length) {
+      const character = buffer[index]
+      if (quoted) {
+        if (character === '"') {
+          if (index + 1 < buffer.length) {
+            if (buffer[index + 1] === '"') {
+              field += '"'
+              index += 2
+              continue
+            }
+            quoted = false
+          } else if (!final) {
+            break
+          } else {
+            quoted = false
+          }
+        } else {
+          field += character
+        }
+      } else if (character === '"' && field.length === 0) {
+        quoted = true
+      } else if (character === delimiter) {
+        finishField()
+      } else if (character === '\n' || character === '\r') {
+        finishRow()
       } else {
         field += character
       }
-    } else if (character === '"' && field.length === 0) {
-      quoted = true
-    } else if (character === delimiter) {
-      finishField()
-    } else if (character === '\n' || character === '\r') {
+      index += 1
+    }
+    buffer = buffer.slice(index)
+
+    if (final && (buffer.length || field.length || row.length)) {
+      field += buffer
+      buffer = ''
       finishRow()
-      if (character === '\r' && source[index + 1] === '\n') index += 1
-    } else {
-      field += character
     }
   }
-  if (field.length || row.length) finishRow()
-  return count
+
+  return {
+    push(chunk) {
+      buffer += String(chunk || '')
+      consume(false)
+    },
+    finish() {
+      consume(true)
+    },
+    get count() {
+      return count
+    }
+  }
+}
+
+export function parseSinanCsv(text, onRow) {
+  const parser = createSinanCsvParser(onRow)
+  parser.push(String(text || '').replace(/^\uFEFF/, ''))
+  parser.finish()
+  return parser.count
 }

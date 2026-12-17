@@ -128,6 +128,70 @@ function sinanSource(disease, year) {
   return null
 }
 
+async function loadSinanCsvZipStream(url, onRow) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(90000) })
+  if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
+  if (!response.body) throw new Error('A origem SINAN não disponibilizou um fluxo de leitura.')
+
+  const { Unzip, UnzipInflate } = await import('fflate')
+  const { createSinanCsvParser } = await import('./sinan-csv.js')
+  const parser = createSinanCsvParser(onRow)
+  const decoder = new TextDecoder('windows-1252')
+  let csvFound = false
+  let resolveCsv
+  let rejectCsv
+  const csvFinished = new Promise((resolve, reject) => {
+    resolveCsv = resolve
+    rejectCsv = reject
+  })
+
+  const unzip = new Unzip()
+  unzip.register(UnzipInflate)
+  unzip.onfile = file => {
+    if (!file.name.toLowerCase().endsWith('.csv')) return
+    if (csvFound) {
+      rejectCsv(new Error('O ZIP oficial contém mais de um CSV; não foi possível escolher a base com segurança.'))
+      return
+    }
+    csvFound = true
+    file.ondata = (error, chunk, final) => {
+      if (error) {
+        rejectCsv(error)
+        return
+      }
+      try {
+        const decoded = decoder.decode(chunk, { stream: !final })
+        if (decoded) parser.push(decoded)
+        if (final) {
+          const tail = decoder.decode()
+          if (tail) parser.push(tail)
+          parser.finish()
+          resolveCsv(parser.count)
+        }
+      } catch (parseError) {
+        rejectCsv(parseError)
+      }
+    }
+    file.start()
+  }
+
+  const reader = response.body.getReader()
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      unzip.push(value || new Uint8Array(0), done)
+      if (done) break
+    }
+    if (!csvFound) throw new Error('O ZIP oficial não contém arquivo CSV.')
+    return await csvFinished
+  } catch (error) {
+    try { await reader.cancel() } catch {}
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 function emptyAggregate() {
   return { cases: 0, deaths: 0, deathsUnderInvestigation: 0, municipalities: new Set(), months: new Map() }
 }
@@ -151,15 +215,17 @@ async function loadSinanAggregate(disease, year) {
   const task = (async () => {
     const source = sinanSource(disease, year)
     if (!source) throw new Error('Não há arquivo SINAN cadastrado para este agravo e ano.')
-    const response = await fetch(source.url, { signal: AbortSignal.timeout(90000) })
-    if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
-    const zipped = new Uint8Array(await response.arrayBuffer())
-    const { unzipSync } = await import('fflate')
-    const entries = unzipSync(zipped)
-    const extension = source.format === 'parquet' ? '.parquet' : '.csv'
-    const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith(extension))
-    if (!entry) throw new Error('O ZIP oficial não contém arquivo ' + extension.toUpperCase() + '.')
-    const bytes = entry[1]
+    let bytes
+    if (source.format === 'parquet') {
+      const response = await fetch(source.url, { signal: AbortSignal.timeout(90000) })
+      if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
+      const zipped = new Uint8Array(await response.arrayBuffer())
+      const { unzipSync } = await import('fflate')
+      const entries = unzipSync(zipped)
+      const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
+      if (!entry) throw new Error('O ZIP oficial não contém arquivo PARQUET.')
+      bytes = entry[1]
+    }
     const byState = new Map()
     const byMunicipality = new Map()
     let discarded = 0
@@ -227,8 +293,7 @@ async function loadSinanAggregate(disease, year) {
         })
       }
     } else {
-      const csvFile = new TextDecoder('windows-1252').decode(bytes)
-      sourceRecordCount = parseSinanCsv(csvFile, processRow)
+      sourceRecordCount = await loadSinanCsvZipStream(source.url, processRow)
     }
 
     return {
