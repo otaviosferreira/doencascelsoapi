@@ -1635,6 +1635,15 @@ app.get('/api/sources/sinan/catalog', (_req, res) => res.json({
 }))
 
 app.get('/api/indicators', async (req, res) => {
+  // SINAN pode exigir leitura de arquivos anuais grandes; nunca deixe o navegador
+  // aguardando indefinidamente sem uma resposta controlada.
+  res.setTimeout(240000, () => {
+    if (!res.headersSent) {
+      console.error('[sinan] Consulta excedeu 240 segundos; encerrando resposta.')
+      res.status(504).json({ status: 'processing_timeout', message: 'A leitura da base SINAN excedeu 4 minutos. Tente novamente em instantes; bases já processadas ficam em cache enquanto a instância estiver ativa.' })
+    }
+  })
+  const startedAt = Date.now()
   const state = String(req.query.state || '').toUpperCase()
   const municipality = String(req.query.municipality || '').replace(/\D/g, '')
   const disease = String(req.query.disease || 'Todas as doenças')
@@ -1669,7 +1678,9 @@ app.get('/api/indicators', async (req, res) => {
     const combined = emptyAggregate()
     const sources = []
     for (const selectedDisease of selectedDiseases) {
+      console.info('[sinan] Iniciando agregação', { disease: selectedDisease, year, state, municipality: municipality || null })
       const dataset = await loadSinanAggregate(selectedDisease, year)
+      console.info('[sinan] Agregação concluída', { disease: selectedDisease, year, records: dataset.sourceRecordCount, elapsedMs: Date.now() - startedAt })
       const bucket = municipalityCode
         ? dataset.byMunicipality.get(municipalityCode)
         : dataset.byState.get(stateCode)
@@ -1687,11 +1698,12 @@ app.get('/api/indicators', async (req, res) => {
       }
     }
     const series = [...combined.months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, values]) => ({ period, ...values }))
-    await persistIndicatorQuery({
+    const persisted = await persistIndicatorQuery({
       disease, state, municipality: municipality || null, year,
       totals: { cases: combined.cases, deaths: combined.deaths, deathsUnderInvestigation: combined.deathsUnderInvestigation, municipalities: combined.municipalities.size },
       sources, seriesCount: series.length
     })
+    console.info('[sinan] Consulta finalizada', { disease, state, year, cases: combined.cases, deaths: combined.deaths, persisted, elapsedMs: Date.now() - startedAt })
     res.json({
       status: 'ok',
       source: 'Ministério da Saúde — SINAN, arquivos anuais CSV e Parquet do Portal de Dados Abertos do SUS',
@@ -1705,6 +1717,7 @@ app.get('/api/indicators', async (req, res) => {
         municipalities: combined.municipalities.size
       },
       series,
+      persistence: { enabled: isDatabaseConfigured(), saved: persisted },
       methodology: {
         cases: 'Casos prováveis: notificações suspeitas não descartadas, conforme a nota metodológica de cada conjunto SINAN.',
         territory: 'Município e UF de residência (SG_UF e ID_MN_RESI), não local de notificação.',
@@ -1715,7 +1728,8 @@ app.get('/api/indicators', async (req, res) => {
       message: municipalityCode ? 'Indicadores do município selecionado.' : 'Indicadores agregados para os municípios do estado selecionado.'
     })
   } catch (error) {
-    res.status(502).json({ status: 'source_unavailable', message: 'Não foi possível carregar a base SINAN para este recorte.', detail: error.message })
+    console.error('[sinan] Falha na consulta', { disease, state, year, elapsedMs: Date.now() - startedAt, message: error.message, cause: error.cause?.code || null })
+    if (!res.headersSent) res.status(error.name === 'TimeoutError' ? 504 : 502).json({ status: error.name === 'TimeoutError' ? 'source_timeout' : 'source_unavailable', message: 'Não foi possível concluir a leitura da base SINAN para este recorte.', detail: error.message, elapsedMs: Date.now() - startedAt })
   }
 })
 
