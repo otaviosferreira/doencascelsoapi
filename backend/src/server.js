@@ -1579,7 +1579,7 @@ app.get('/api/indicators', async (req, res) => {
   })
   const selectedDiseases = mappedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
   if (disease !== 'Todas as doenças' && selectedDiseases.length === 0) {
-    const firstYear = sinanParquetConfig[mappedDiseases[0]]?.firstYear
+    const firstYear = sinanParquetConfig[selectedDiseases[0]]?.firstYear
     return res.status(400).json({ status: 'error', message: disease + ' possui dados integrados a partir de ' + firstYear + '.' })
   }
 
