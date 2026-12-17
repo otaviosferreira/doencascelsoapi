@@ -145,6 +145,16 @@ O DATASUS alerta que os dados de cobertura e doses aplicadas estão em fase de r
 
 **Deploys verificados:** Render backend no estado `live`; Vercel frontend no estado `READY` para o commit `59225b3`.
 
+### Cobertura vacinal recente por residência (2023+)
+
+O Ministério da Saúde publica o painel oficial **Cobertura Vacinal — Calendário Nacional por residência**, com dados da RNDS agrupados pelo local de residência do cidadão:
+
+- Painel oficial: https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA.html
+- A nota informativa do Ministério da Saúde descreve o numerador como doses aplicadas registradas na RNDS; para menores de 1 ano e 1 ano, o denominador utiliza SINASC do ano vigente; para pessoas com 2 anos ou mais, utiliza Censo 2022/IBGE. O painel tem atualização mensal e pode apresentar defasagem de aproximadamente dois meses.
+- Os percentuais podem ultrapassar 100% devido a mobilidade entre municípios, inconsistências cadastrais ou diferenças nos denominadores.
+
+**Endpoint de referência:** `GET /api/vaccination/residence/source`. Ele fornece a URL oficial, a base territorial e a metodologia conhecida, com `automatedIntegration: false`. A extração automatizada do painel ainda não foi validada; portanto, o sistema não reproduz nem estima percentuais recentes. A consulta de doses 2020+ continua identificada como município do estabelecimento de aplicação, e não deve ser confundida com residência.
+
 ### Possível espelho de dados PNI para futura ingestão
 
 Foi identificado o projeto comunitário `SidneyBissoli/healthbr-data`, que publica SI-PNI em Parquet e documenta manifestos por partição com URL da fonte do Ministério, hash de origem, contagem de registros e hash dos Parquets. O projeto declara que os valores lógicos correspondem aos arquivos do Ministério e publica a redistribuição sob CC-BY 4.0.
