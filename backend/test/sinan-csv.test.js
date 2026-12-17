@@ -29,12 +29,12 @@ test('interpreta CSV em blocos divididos no meio de campos, aspas e quebras de l
   const { createSinanCsvParser } = await import('../src/sinan-csv.js')
   const rows = []
   const parser = createSinanCsvParser(row => rows.push(row))
-  for (const chunk of ['\\uFEFFTP_NOT;SG_UF;OBS\\r', '\\n2;29;"texto; ', 'com "com aspas" e\\n', 'continuação"\\r\\n1;35;fim']) {
+  for (const chunk of ['\uFEFFTP_NOT;SG_UF;OBS\r', '\n2;29;"texto; ', 'com "com aspas" e\n', 'continuação"\r\n1;35;fim']) {
     parser.push(chunk)
   }
   parser.finish()
   assert.equal(parser.count, 2)
   assert.equal(rows[0].TP_NOT, '2')
-  assert.equal(rows[0].OBS, 'texto; com "com aspas" e\\ncontinuação')
+  assert.equal(rows[0].OBS, 'texto; com "com aspas" e\ncontinuação')
   assert.equal(rows[1].SG_UF, '35')
 })
