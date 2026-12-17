@@ -111,7 +111,17 @@ export default function VaccinationPanel({ api, state, municipality, municipalit
 
     <div className="history-notice">
       <Info size={17}/>
-      <span>Os dados de 1994–2019 são agregados por município de residência. Os registros de 2020–2026 são agrupados pelo município do estabelecimento de aplicação; não são diretamente comparáveis nem devem ser somados à série histórica.</span>
+      <span>Os dados históricos de 1994–2019 são apresentados por município no SI-PNI. Para 2023–2026, consulte o painel oficial de cobertura por residência. Os registros de 2020–2026 são agrupados pelo município do estabelecimento de aplicação; não são diretamente comparáveis nem devem ser somados à série histórica.</span>
+    </div>
+
+    <div className="residence-coverage-card">
+      <div>
+        <span className="eyebrow">COBERTURA VACINAL · 2023–2026</span>
+        <h3>Cobertura por município de residência</h3>
+        <p>Consulte o painel oficial do Ministério da Saúde, que apresenta a cobertura por residência do cidadão. A integração automatizada ainda está em validação; por isso, os percentuais oficiais são consultados diretamente na fonte, sem estimativas locais.</p>
+        <small>Fonte: RNDS · Ministério da Saúde · atualização mensal, com possível defasagem de até dois meses.</small>
+      </div>
+      <a href="https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA.html" target="_blank" rel="noreferrer">Abrir painel oficial <span aria-hidden="true">↗</span></a>
     </div>
 
     <div className="vaccination-controls">
