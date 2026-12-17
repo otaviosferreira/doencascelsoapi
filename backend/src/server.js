@@ -1609,7 +1609,7 @@ app.get('/api/indicators', async (req, res) => {
     const series = [...combined.months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, values]) => ({ period, ...values }))
     res.json({
       status: 'ok',
-      source: 'Ministério da Saúde — SINAN, arquivos Parquet oficiais no armazenamento S3 do Portal de Dados Abertos do SUS',
+      source: 'Ministério da Saúde — SINAN, arquivos anuais CSV e Parquet do Portal de Dados Abertos do SUS',
       sourceUpdatedAt: sources.map(item => item.updatedAt).sort().at(-1) || null,
       query: { state, municipality: municipality || null, disease, year },
       totals: {
@@ -1657,7 +1657,7 @@ app.get('/api/compare', async (req, res) => {
   }
   if (a === b) return res.status(400).json({ status: 'error', message: 'Selecione dois territórios diferentes para comparar.' })
   if (!Number.isInteger(year) || year < 2010 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2010–2026).' })
-  const availableDiseases = mappedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
+  const availableDiseases = selectedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
   if (disease !== 'Todas as doenças' && availableDiseases.length === 0) {
     const firstYear = sinanParquetConfig[mappedDiseases[0]]?.firstYear
     return res.status(400).json({ status: 'error', message: disease + ' possui dados integrados a partir de ' + firstYear + '.' })
@@ -1672,7 +1672,7 @@ app.get('/api/compare', async (req, res) => {
         const dataset = await loadSinanAggregate(selectedDisease, year)
         const key = type === 'state' ? ibgeStateCodes[territory.toUpperCase()] : territory.slice(0,6)
         const bucket = type === 'state' ? dataset.byState.get(key) : dataset.byMunicipality.get(key)
-        sources.push({ disease: selectedDisease, url: dataset.source })
+        sources.push({ disease: selectedDisease, url: dataset.source, format: dataset.sourceFormat, updatedAt: dataset.sourceUpdatedAt })
         if (!bucket) continue
         total.cases += bucket.cases
         total.deaths += bucket.deaths
