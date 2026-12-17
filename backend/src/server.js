@@ -1177,12 +1177,8 @@ app.get('/api/vaccination/recent', async (req, res) => {
           if (!vaccinationDate.startsWith(String(year) + '-' + month)) continue
           const facilityMunicipality = pniMunicipalityCode(row.co_municipio_estabelecimento)
           if (!facilityMunicipality) continue
-          if (municipality && facilityMunicipality !== municipality) continue
-
           const vaccine = String(row.co_vacina ?? '').trim()
           const dose = String(row.co_dose_vacina ?? '').trim()
-          if (vaccineCode && vaccine !== vaccineCode) continue
-          if (doseCode && dose !== doseCode) continue
 
           allRows.push({
             municipalityCode: facilityMunicipality,
@@ -1223,7 +1219,12 @@ app.get('/api/vaccination/recent', async (req, res) => {
     const municipalityCounts = new Map()
     const vaccineCounts = new Map()
     const doseCounts = new Map()
+    let selectedRows = 0
     for (const row of partitionData.allRows) {
+      if (municipality && row.municipalityCode !== municipality) continue
+      if (vaccineCode && row.vaccineCode !== vaccineCode) continue
+      if (doseCode && row.doseCode !== doseCode) continue
+      selectedRows += 1
       const city = municipalityCounts.get(row.municipalityCode) || 0
       municipalityCounts.set(row.municipalityCode, city + 1)
       const vaccineKey = row.vaccineCode
@@ -1252,7 +1253,7 @@ app.get('/api/vaccination/recent', async (req, res) => {
       territorialLabel: 'Local de aplicação (município do estabelecimento de saúde)',
       filters: { vaccineCode, doseCode },
       summary: {
-        dosesApplied: partitionData.allRows.length,
+        dosesApplied: selectedRows,
         sourceRows: partitionData.sourceRows,
         municipalities: municipalityCounts.size,
         immunobiologics: vaccineCounts.size,
