@@ -215,10 +215,18 @@ async function loadSinanAggregate(disease, year) {
   const task = (async () => {
     const source = sinanSource(disease, year)
     if (!source) throw new Error('Não há arquivo SINAN cadastrado para este agravo e ano.')
-    const response = await fetch(source.url, { signal: AbortSignal.timeout(90000) })
-    if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
     let bytes
-    let byState = new Map()
+    if (source.format === 'parquet') {
+      const response = await fetch(source.url, { signal: AbortSignal.timeout(90000) })
+      if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
+      const zipped = new Uint8Array(await response.arrayBuffer())
+      const { unzipSync } = await import('fflate')
+      const entries = unzipSync(zipped)
+      const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
+      if (!entry) throw new Error('O ZIP oficial não contém arquivo PARQUET.')
+      bytes = entry[1]
+    }
+    const byState = new Map()
     const byMunicipality = new Map()
     let discarded = 0
     let duplicate = 0
