@@ -174,3 +174,14 @@ test('rejeita parâmetros inválidos na disponibilidade mensal do SI-PNI', async
   const invalidState = await fetch(baseUrl + '/api/vaccination/recent/availability?year=2026&state=XX')
   assert.equal(invalidState.status, 400)
 })
+
+test('publica a referência oficial de cobertura vacinal por residência sem inventar percentuais', async () => {
+  const response = await fetch(baseUrl + '/api/vaccination/residence/source')
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(body.status, 'reference_only')
+  assert.equal(body.territorialBasis, 'residence')
+  assert.equal(body.automatedIntegration, false)
+  assert.match(body.officialDashboard, /COBERTURA_RESIDENCIA/)
+  assert.ok(body.methodology.denominator.includes('SINASC'))
+})
