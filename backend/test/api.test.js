@@ -48,6 +48,14 @@ test('health informa serviço ativo', async () => {
   assert.equal(body.service, 'Saúde em Dados API')
 })
 
+test('histórico informa quando o banco não está configurado', async () => {
+  if (process.env.DATABASE_URL) return
+  const response = await fetch(baseUrl + '/api/history')
+  const body = await response.json()
+  assert.equal(response.status, 503)
+  assert.equal(body.status, 'database_not_configured')
+})
+
 test('catálogo lista as rotas oficiais de arboviroses e vacinação', async () => {
   const response = await fetch(baseUrl + '/api/sources/catalog')
   const body = await response.json()

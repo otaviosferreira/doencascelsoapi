@@ -2,9 +2,13 @@
 
 Plataforma web para explorar indicadores públicos de saúde no Brasil, com recortes por estado e município, filtros por doença e período, comparação territorial e visualizações.
 
-## Arquitetura sem banco de dados
+## Arquitetura
 
-A aplicação funciona sem Supabase ou outro banco de dados obrigatório. O frontend (Vercel) consome a API (Render), e o backend consulta as fontes públicas, normaliza os resultados e mantém caches temporários em memória. Não configure credenciais de banco para executar ou publicar a aplicação. Se futuramente for necessário persistir histórico próprio, isso deverá ser introduzido como recurso opcional, sem bloquear as consultas às fontes públicas.
+O frontend (Vercel) consome a API Node.js (Render). O backend consulta e agrega as fontes oficiais do Ministério da Saúde e do IBGE. O Supabase (PostgreSQL) armazena o catálogo de doenças, as consultas epidemiológicas e o histórico resumido dos resultados.
+
+A conexão PostgreSQL é feita exclusivamente pelo backend usando `DATABASE_URL`. Essa variável deve existir apenas no ambiente do Render e no arquivo `.env` local (nunca no frontend, no Git ou em variáveis `VITE_*`). O banco mantém registros agregados e metadados de origem; não armazena microdados individuais de saúde. Se o banco estiver temporariamente indisponível, as consultas às fontes oficiais continuam respondendo, mas o histórico não será persistido.
+
+A rota `GET /api/health` informa se o banco está configurado e conectado. A rota `GET /api/history?limit=30` retorna até 100 consultas recentes e seus resultados resumidos.
 
 ## Estrutura
 
@@ -32,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Configure as variáveis conforme os arquivos `.env.example` de cada aplicação.
+Configure as variáveis conforme os arquivos `.env.example` de cada aplicação. No backend, defina `DATABASE_URL` com a connection string **Session pooler** do Supabase, mantendo a senha somente no ambiente do Render ou no `.env` local.
 
 ## Testes
 
@@ -42,7 +46,7 @@ npm install
 npm test
 ```
 
-O workflow do GitHub Actions também executa os testes básicos da API e a compilação do frontend a cada push na branch `main` e em pull requests.
+O workflow do GitHub Actions também executa os testes básicos da API e a compilação do frontend a cada push na branch `main` e em pull requests. O banco é opcional em desenvolvimento/testes; no Render, configure `DATABASE_URL` para habilitar a persistência.
 
 ## Série de vacinação integrada
 

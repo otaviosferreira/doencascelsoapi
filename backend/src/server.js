@@ -2,6 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import { parseSinanCsv, parseSinanDate } from './sinan-csv.js'
+import { checkDatabase, isDatabaseConfigured, listRecentQueries, persistIndicatorQuery } from './db.js'
 
 const app = express()
 const port = process.env.PORT || 3333
@@ -50,12 +51,26 @@ function sourceError(res, error) {
   })
 }
 
-app.get('/api/health', (_req, res) => res.json({
-  status: 'ok',
-  service: 'Saúde em Dados API',
-  sources: { ministerio: officialBase, ibge: 'https://servicodados.ibge.gov.br/api/v1/localidades' },
-  timestamp: new Date().toISOString()
-}))
+app.get('/api/health', async (_req, res) => {
+  const database = await checkDatabase()
+  res.json({
+    status: database.configured && !database.connected ? 'degraded' : 'ok',
+    service: 'Saúde em Dados API',
+    database,
+    sources: { ministerio: officialBase, ibge: 'https://servicodados.ibge.gov.br/api/v1/localidades' },
+    timestamp: new Date().toISOString()
+  })
+})
+
+app.get('/api/history', async (req, res) => {
+  if (!isDatabaseConfigured()) return res.status(503).json({ status: 'database_not_configured', message: 'O histórico persistente não está configurado.' })
+  try {
+    const data = await listRecentQueries(req.query.limit)
+    res.json({ status: 'ok', count: data.length, data })
+  } catch (error) {
+    res.status(503).json({ status: 'database_unavailable', message: 'Não foi possível consultar o histórico no banco de dados.', detail: error.code || 'DATABASE_QUERY_FAILED' })
+  }
+})
 
 app.get('/api/territories/states', (_req, res) => res.json({ data: states.map(([uf, name]) => ({ uf, name })) }))
 
@@ -1672,6 +1687,11 @@ app.get('/api/indicators', async (req, res) => {
       }
     }
     const series = [...combined.months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, values]) => ({ period, ...values }))
+    await persistIndicatorQuery({
+      disease, state, municipality: municipality || null, year,
+      totals: { cases: combined.cases, deaths: combined.deaths, deathsUnderInvestigation: combined.deathsUnderInvestigation, municipalities: combined.municipalities.size },
+      sources, seriesCount: series.length
+    })
     res.json({
       status: 'ok',
       source: 'Ministério da Saúde — SINAN, arquivos anuais CSV e Parquet do Portal de Dados Abertos do SUS',
