@@ -2,6 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import { parseSinanCsv, parseSinanDate } from './sinan-csv.js'
+import { createAsyncChunkQueue } from './async-chunk-queue.js'
 import { checkDatabase, getSinanAggregateCache, isDatabaseConfigured, listRecentQueries, persistIndicatorQuery, saveSinanAggregateCache } from './db.js'
 
 const app = express()
@@ -191,43 +192,45 @@ async function loadSinanCsvZipStream(url, onRow) {
   const { createSinanCsvParser } = await import('./sinan-csv.js')
   const parser = createSinanCsvParser(onRow)
   const decoder = new TextDecoder('windows-1252')
+  const chunks = createAsyncChunkQueue()
   let csvFound = false
-  let resolveCsv
-  let rejectCsv
-  const csvFinished = new Promise((resolve, reject) => {
-    resolveCsv = resolve
-    rejectCsv = reject
-  })
+  let finalChunkReceived = false
 
   const unzip = new Unzip()
   unzip.register(UnzipInflate)
   unzip.onfile = file => {
     if (!file.name.toLowerCase().endsWith('.csv')) return
     if (csvFound) {
-      rejectCsv(new Error('O ZIP oficial contém mais de um CSV; não foi possível escolher a base com segurança.'))
+      chunks.close(new Error('O ZIP oficial contém mais de um CSV; não foi possível escolher a base com segurança.'))
       return
     }
     csvFound = true
     file.ondata = (error, chunk, final) => {
       if (error) {
-        rejectCsv(error)
+        chunks.close(error)
         return
       }
-      try {
-        const decoded = decoder.decode(chunk, { stream: !final })
-        if (decoded) parser.push(decoded)
-        if (final) {
-          const tail = decoder.decode()
-          if (tail) parser.push(tail)
-          parser.finish()
-          resolveCsv(parser.count)
-        }
-      } catch (parseError) {
-        rejectCsv(parseError)
-      }
+      if (chunks.push({ chunk, final }) && final) finalChunkReceived = true
     }
     file.start()
   }
+
+  // Consome os blocos em paralelo à leitura da rede e cede o event loop
+  // entre blocos descompactados para que health check e demais rotas respondam.
+  const processing = (async () => {
+    for await (const item of chunks) {
+      const decoded = decoder.decode(item.chunk, { stream: !item.final })
+      if (decoded) parser.push(decoded)
+      if (item.final) {
+        const tail = decoder.decode()
+        if (tail) parser.push(tail)
+        parser.finish()
+      }
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    if (!finalChunkReceived) throw new Error('O fluxo CSV do ZIP terminou sem sinalizar o último bloco.')
+    return parser.count
+  })()
 
   const reader = response.body.getReader()
   try {
@@ -236,9 +239,12 @@ async function loadSinanCsvZipStream(url, onRow) {
       unzip.push(value || new Uint8Array(0), done)
       if (done) break
     }
-    if (!csvFound) throw new Error('O ZIP oficial não contém arquivo CSV.')
-    return await csvFinished
+    if (!csvFound) chunks.close(new Error('O ZIP oficial não contém arquivo CSV.'))
+    else if (!finalChunkReceived) chunks.close(new Error('O ZIP oficial terminou antes do último bloco CSV.'))
+    else chunks.close()
+    return await processing
   } catch (error) {
+    chunks.close(error)
     try { await reader.cancel() } catch {}
     throw error
   } finally {
