@@ -1659,7 +1659,7 @@ app.get('/api/compare', async (req, res) => {
   if (!Number.isInteger(year) || year < 2010 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2010–2026).' })
   const availableDiseases = selectedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
   if (disease !== 'Todas as doenças' && availableDiseases.length === 0) {
-    const firstYear = sinanParquetConfig[mappedDiseases[0]]?.firstYear
+    const firstYear = sinanParquetConfig[selectedDiseases[0]]?.firstYear
     return res.status(400).json({ status: 'error', message: disease + ' possui dados integrados a partir de ' + firstYear + '.' })
   }
 
