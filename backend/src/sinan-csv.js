@@ -4,12 +4,12 @@ export function parseSinanDate(value) {
   const raw = String(value).trim()
   if (!raw) return null
 
-  let match = raw.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/)
+  let match = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
   if (match) {
     const date = new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1])))
     return date.getUTCDate() === Number(match[1]) ? date : null
   }
-  match = raw.match(/^(\\d{4})(\\d{2})(\\d{2})$/)
+  match = raw.match(/^(\d{4})(\d{2})(\d{2})$/)
   if (match) return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
   const date = new Date(raw)
   return Number.isNaN(date.getTime()) ? null : date
@@ -32,7 +32,7 @@ export function createSinanCsvParser(onRow) {
   function finishRow() {
     finishField()
     if (!headers) {
-      headers = row.map(value => value.trim().replace(/^\\uFEFF/, '').toUpperCase())
+      headers = row.map(value => value.trim().replace(/^\uFEFF/, '').toUpperCase())
     } else if (row.some(value => value !== '')) {
       const record = {}
       for (let index = 0; index < headers.length; index++) record[headers[index]] = row[index] ?? ''
@@ -44,10 +44,10 @@ export function createSinanCsvParser(onRow) {
 
   function consume(final) {
     if (delimiter == null) {
-      const lineEnd = buffer.search(/[\\r\\n]/)
+      const lineEnd = buffer.search(/[\r\n]/)
       if (lineEnd < 0 && !final) return
       const firstLine = lineEnd < 0 ? buffer : buffer.slice(0, lineEnd)
-      const normalized = firstLine.replace(/^\\uFEFF/, '')
+      const normalized = firstLine.replace(/^\uFEFF/, '')
       delimiter = (normalized.match(/;/g) || []).length > (normalized.match(/,/g) || []).length ? ';' : ','
     }
 
@@ -75,7 +75,7 @@ export function createSinanCsvParser(onRow) {
         quoted = true
       } else if (character === delimiter) {
         finishField()
-      } else if (character === '\\n' || character === '\\r') {
+      } else if (character === '\n' || character === '\r') {
         finishRow()
       } else {
         field += character
@@ -107,7 +107,7 @@ export function createSinanCsvParser(onRow) {
 
 export function parseSinanCsv(text, onRow) {
   const parser = createSinanCsvParser(onRow)
-  parser.push(String(text || '').replace(/^\\uFEFF/, ''))
+  parser.push(String(text || '').replace(/^\uFEFF/, ''))
   parser.finish()
   return parser.count
 }
