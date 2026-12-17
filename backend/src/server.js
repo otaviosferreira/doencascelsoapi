@@ -1020,6 +1020,31 @@ app.get('/api/sources/pni/microdata-quality', async (req, res) => {
 })
 
 
+const pniResidenceCoverageDashboard = 'https://infoms.saude.gov.br/extensions/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA/SEIDIGI_DEMAS_VACINACAO_CALENDARIO_NACIONAL_COBERTURA_RESIDENCIA.html'
+
+app.get('/api/vaccination/residence/source', (_req, res) => {
+  res.json({
+    status: 'reference_only',
+    dataset: 'Cobertura vacinal — Calendário Nacional por residência',
+    period: { from: 2023, to: 2026 },
+    territorialBasis: 'residence',
+    territorialLabel: 'Município de residência do cidadão',
+    officialDashboard: pniResidenceCoverageDashboard,
+    officialOrigin: 'Ministério da Saúde — SEIDIGI/DEMAS — Rede Nacional de Dados em Saúde (RNDS)',
+    automatedIntegration: false,
+    integrationStatus: 'official_dashboard_reference',
+    methodology: {
+      numerator: 'Doses aplicadas registradas na RNDS, conforme o indicador e esquema vacinal.',
+      denominator: 'Para menores de 1 ano e 1 ano: SINASC do ano vigente; para pessoas com 2 anos ou mais: Censo 2022/IBGE, conforme nota informativa do Ministério da Saúde.',
+      update: 'Atualização mensal; os dados vacinais podem ser apresentados com defasagem aproximada de dois meses.',
+      caveat: 'A cobertura pode ultrapassar 100% por mobilidade entre municípios, inconsistências cadastrais ou diferenças nos denominadores.'
+    },
+    note: 'O painel oficial foi identificado, mas a extração automatizada de seus dados ainda não foi validada. Nenhum percentual é estimado ou reconstruído a partir dos microdados por município de aplicação.',
+    relatedHistoricalEndpoint: '/api/vaccination/historical?dataset=coverage&year=2019&state=BA',
+    checkedAt: new Date().toISOString()
+  })
+})
+
 app.get('/api/vaccination/recent/availability', async (req, res) => {
   const year = Number(req.query.year || 2026)
   const state = String(req.query.state || '').toUpperCase()
