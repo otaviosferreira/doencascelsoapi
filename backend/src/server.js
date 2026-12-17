@@ -2,7 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import { parseSinanCsv, parseSinanDate } from './sinan-csv.js'
-import { checkDatabase, isDatabaseConfigured, listRecentQueries, persistIndicatorQuery } from './db.js'
+import { checkDatabase, getSinanAggregateCache, isDatabaseConfigured, listRecentQueries, persistIndicatorQuery, saveSinanAggregateCache } from './db.js'
 
 const app = express()
 const port = process.env.PORT || 3333
@@ -121,6 +121,43 @@ const sinanParquetConfig = {
   zika: { folder: 'Zikavirus', prefix: 'ZIKA', firstYear: 2015 }
 }
 const sinanAggregateCache = new Map()
+
+function serializeSinanAggregate(dataset) {
+  const serializeBucket = bucket => ({
+    cases: bucket.cases,
+    deaths: bucket.deaths,
+    deathsUnderInvestigation: bucket.deathsUnderInvestigation,
+    municipalities: [...bucket.municipalities],
+    months: [...bucket.months.entries()]
+  })
+  return {
+    disease: dataset.disease,
+    year: dataset.year,
+    source: dataset.source,
+    sourceFormat: dataset.sourceFormat,
+    sourceUpdatedAt: dataset.sourceUpdatedAt,
+    sourceRecordCount: dataset.sourceRecordCount,
+    discardedRecords: dataset.discardedRecords,
+    duplicateRecords: dataset.duplicateRecords,
+    byState: [...dataset.byState.entries()].map(([key, value]) => [key, serializeBucket(value)]),
+    byMunicipality: [...dataset.byMunicipality.entries()].map(([key, value]) => [key, serializeBucket(value)])
+  }
+}
+
+function hydrateSinanAggregate(payload) {
+  const hydrateBucket = bucket => ({
+    cases: Number(bucket.cases || 0),
+    deaths: Number(bucket.deaths || 0),
+    deathsUnderInvestigation: Number(bucket.deathsUnderInvestigation || 0),
+    municipalities: new Set(bucket.municipalities || []),
+    months: new Map(bucket.months || [])
+  })
+  return {
+    ...payload,
+    byState: new Map((payload.byState || []).map(([key, value]) => [key, hydrateBucket(value)])),
+    byMunicipality: new Map((payload.byMunicipality || []).map(([key, value]) => [key, hydrateBucket(value)]))
+  }
+}
 const ibgeCodeToUf = Object.fromEntries(Object.entries(ibgeStateCodes).map(([uf, code]) => [code, uf]))
 
 function sinanParquetUrl(disease, year = 2026) {
@@ -230,6 +267,11 @@ async function loadSinanAggregate(disease, year) {
   const cacheKey = disease + ':' + year
   if (sinanAggregateCache.has(cacheKey)) return sinanAggregateCache.get(cacheKey)
   const task = (async () => {
+    const persisted = await getSinanAggregateCache(cacheKey)
+    if (persisted) {
+      console.info('[sinan] Agregação recuperada do cache persistente', { disease, year })
+      return hydrateSinanAggregate(persisted)
+    }
     const source = sinanSource(disease, year)
     if (!source) throw new Error('Não há arquivo SINAN cadastrado para este agravo e ano.')
     let bytes
@@ -313,7 +355,7 @@ async function loadSinanAggregate(disease, year) {
       sourceRecordCount = await loadSinanCsvZipStream(source.url, processRow)
     }
 
-    return {
+    const aggregate = {
       disease,
       year,
       source: source.url,
@@ -325,8 +367,15 @@ async function loadSinanAggregate(disease, year) {
       byState,
       byMunicipality
     }
+    await saveSinanAggregateCache(cacheKey, serializeSinanAggregate(aggregate), aggregate.sourceUpdatedAt)
+    return aggregate
   })()
   sinanAggregateCache.set(cacheKey, task)
+  while (sinanAggregateCache.size > 2) {
+    const oldestKey = sinanAggregateCache.keys().next().value
+    if (oldestKey === cacheKey) break
+    sinanAggregateCache.delete(oldestKey)
+  }
   try { return await task } catch (error) {
     sinanAggregateCache.delete(cacheKey)
     throw error
