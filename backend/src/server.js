@@ -211,7 +211,6 @@ async function loadSinanCsvZipStream(url, onRow) {
         return
       }
       if (chunks.push({ chunk, final }) && final) finalChunkReceived = true
-      if (final) chunks.close()
     }
     file.start()
   }
@@ -242,6 +241,7 @@ async function loadSinanCsvZipStream(url, onRow) {
     }
     if (!csvFound) chunks.close(new Error('O ZIP oficial não contém arquivo CSV.'))
     else if (!finalChunkReceived) chunks.close(new Error('O ZIP oficial terminou antes do último bloco CSV.'))
+    else chunks.close()
     return await processing
   } catch (error) {
     chunks.close(error)
