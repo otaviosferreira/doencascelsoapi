@@ -65,3 +65,53 @@ export async function listRecentQueries(limit = 30) {
   )
   return result.rows
 }
+
+let sinanCacheTableReady
+async function ensureSinanCacheTable() {
+  if (!pool) return false
+  if (!sinanCacheTableReady) {
+    sinanCacheTableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS public.sinan_agregados_cache (
+        cache_key text PRIMARY KEY,
+        payload jsonb NOT NULL,
+        source_updated_at text,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `).then(() => true).catch(error => {
+      sinanCacheTableReady = null
+      throw error
+    })
+  }
+  return sinanCacheTableReady
+}
+
+export async function getSinanAggregateCache(cacheKey) {
+  if (!pool) return null
+  try {
+    await ensureSinanCacheTable()
+    const result = await pool.query(
+      'SELECT payload FROM public.sinan_agregados_cache WHERE cache_key=$1 AND updated_at > now() - interval \'30 days\'',
+      [cacheKey]
+    )
+    return result.rows[0]?.payload || null
+  } catch (error) {
+    console.warn('[database] Cache SINAN indisponível para leitura:', error.code || error.message)
+    return null
+  }
+}
+
+export async function saveSinanAggregateCache(cacheKey, payload, sourceUpdatedAt) {
+  if (!pool) return false
+  try {
+    await ensureSinanCacheTable()
+    await pool.query(
+      'INSERT INTO public.sinan_agregados_cache (cache_key,payload,source_updated_at,updated_at) VALUES ($1,$2::jsonb,$3,now()) ON CONFLICT (cache_key) DO UPDATE SET payload=EXCLUDED.payload, source_updated_at=EXCLUDED.source_updated_at, updated_at=now()',
+      [cacheKey, JSON.stringify(payload), sourceUpdatedAt || null]
+    )
+    return true
+  } catch (error) {
+    console.warn('[database] Cache SINAN indisponível para gravação:', error.code || error.message)
+    return false
+  }
+}
+
