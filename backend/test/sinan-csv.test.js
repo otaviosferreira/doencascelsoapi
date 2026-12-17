@@ -24,3 +24,17 @@ test('normaliza datas brasileiras e ISO para o ano epidemiológico', () => {
   assert.equal(parseSinanDate('20100103').toISOString(), '2010-01-03T00:00:00.000Z')
   assert.equal(parseSinanDate('data inválida'), null)
 })
+
+test('interpreta CSV em blocos divididos no meio de campos, aspas e quebras de linha', async () => {
+  const { createSinanCsvParser } = await import('../src/sinan-csv.js')
+  const rows = []
+  const parser = createSinanCsvParser(row => rows.push(row))
+  for (const chunk of ['\\uFEFFTP_NOT;SG_UF;OBS\\r', '\\n2;29;"texto; ', 'com "com aspas" e\\n', 'continuação"\\r\\n1;35;fim']) {
+    parser.push(chunk)
+  }
+  parser.finish()
+  assert.equal(parser.count, 2)
+  assert.equal(rows[0].TP_NOT, '2')
+  assert.equal(rows[0].OBS, 'texto; com "com aspas" e\\ncontinuação')
+  assert.equal(rows[1].SG_UF, '35')
+})
