@@ -51,12 +51,14 @@ function sourceError(res, error) {
   })
 }
 
-app.get('/api/health', async (_req, res) => {
-  const database = await checkDatabase()
-  res.json({
-    status: database.configured && !database.connected ? 'degraded' : 'ok',
+app.get('/api/health', (_req, res) => {
+  // Health check do Render deve confirmar que o processo HTTP está vivo.
+  // A conectividade do PostgreSQL é verificada sob demanda, fora deste endpoint,
+  // para que lentidão do banco não provoque reinícios do serviço.
+  res.status(200).json({
+    status: 'ok',
     service: 'Saúde em Dados API',
-    database,
+    database: { configured: isDatabaseConfigured(), connected: null, check: 'not_run' },
     sources: { ministerio: officialBase, ibge: 'https://servicodados.ibge.gov.br/api/v1/localidades' },
     timestamp: new Date().toISOString()
   })
