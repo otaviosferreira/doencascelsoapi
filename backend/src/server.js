@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
+import { parseSinanCsv, parseSinanDate } from './sinan-csv.js'
 
 const app = express()
 const port = process.env.PORT || 3333
@@ -98,18 +99,33 @@ app.get('/api/territories/municipalities', async (req, res) => {
 
 // Catálogo baseado nas operações publicadas na documentação Swagger do DEMAS.
 const sinanParquetConfig = {
-  dengue: { folder: 'Dengue', prefix: 'DENG' },
-  chikungunya: { folder: 'Chikungunya', prefix: 'CHIK' },
-  zika: { folder: 'Zikavirus', prefix: 'ZIKA' }
+  dengue: { folder: 'Dengue', prefix: 'DENG', firstYear: 2010 },
+  chikungunya: { folder: 'Chikungunya', prefix: 'CHIK', firstYear: 2014 },
+  zika: { folder: 'Zikavirus', prefix: 'ZIKA', firstYear: 2015 }
 }
 const sinanAggregateCache = new Map()
 const ibgeCodeToUf = Object.fromEntries(Object.entries(ibgeStateCodes).map(([uf, code]) => [code, uf]))
 
 function sinanParquetUrl(disease, year = 2026) {
   const config = sinanParquetConfig[disease]
-  if (!config) return null
+  if (!config || year < 2025 || year > 2026) return null
   const shortYear = String(year).slice(-2)
   return 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/' + config.folder + '/parquet/' + config.prefix + 'BR' + shortYear + '.parquet.zip'
+}
+
+function sinanCsvUrl(disease, year) {
+  const config = sinanParquetConfig[disease]
+  if (!config || year < config.firstYear || year > 2024) return null
+  const shortYear = String(year).slice(-2)
+  return 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SINAN/' + config.folder + '/csv/' + config.prefix + 'BR' + shortYear + '.csv.zip'
+}
+
+function sinanSource(disease, year) {
+  const parquet = sinanParquetUrl(disease, year)
+  if (parquet) return { url: parquet, format: 'parquet' }
+  const csv = sinanCsvUrl(disease, year)
+  if (csv) return { url: csv, format: 'csv' }
+  return null
 }
 
 function emptyAggregate() {
@@ -133,28 +149,25 @@ async function loadSinanAggregate(disease, year) {
   const cacheKey = disease + ':' + year
   if (sinanAggregateCache.has(cacheKey)) return sinanAggregateCache.get(cacheKey)
   const task = (async () => {
-    const url = sinanParquetUrl(disease, year)
-    if (!url) throw new Error('Agravo sem arquivo SINAN cadastrado.')
-    const response = await fetch(url, { signal: AbortSignal.timeout(60000) })
+    const source = sinanSource(disease, year)
+    if (!source) throw new Error('Não há arquivo SINAN cadastrado para este agravo e ano.')
+    const response = await fetch(source.url, { signal: AbortSignal.timeout(90000) })
     if (!response.ok) throw new Error('Recurso SINAN respondeu HTTP ' + response.status)
     const zipped = new Uint8Array(await response.arrayBuffer())
     const { unzipSync } = await import('fflate')
-    const { parquetRead, parquetMetadata } = await import('hyparquet')
     const entries = unzipSync(zipped)
-    const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith('.parquet'))
-    if (!entry) throw new Error('O ZIP oficial não contém arquivo Parquet.')
+    const extension = source.format === 'parquet' ? '.parquet' : '.csv'
+    const entry = Object.entries(entries).find(([name]) => name.toLowerCase().endsWith(extension))
+    if (!entry) throw new Error('O ZIP oficial não contém arquivo ' + extension.toUpperCase() + '.')
     const bytes = entry[1]
-    const parquetBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    const metadata = parquetMetadata(parquetBuffer)
-    const columns = ['TP_NOT','SG_UF','ID_MN_RESI','CLASSI_FIN','EVOLUCAO','DT_SIN_PRI','DT_NOTIFIC','NDUPLIC_N']
     const byState = new Map()
     const byMunicipality = new Map()
     let discarded = 0
     let duplicate = 0
 
     function processRow(row) {
-      if (row.TP_NOT && String(row.TP_NOT) !== '2') return
-      if (String(row.NDUPLIC_N || '') === '2') { duplicate += 1; return }
+      if (row.TP_NOT && String(row.TP_NOT).trim() !== '2') return
+      if (String(row.NDUPLIC_N || '').trim() === '2') { duplicate += 1; return }
       const classification = String(row.CLASSI_FIN ?? '').trim()
       const isDiscarded = disease === 'zika' ? classification === '2' : classification === '5'
       const isOtherArbovirus = disease === 'dengue'
@@ -162,16 +175,15 @@ async function loadSinanAggregate(disease, year) {
         : disease === 'chikungunya' && ['10','11','12'].includes(classification)
       if (isDiscarded || isOtherArbovirus) { discarded += 1; return }
 
-      const stateCode = String(row.SG_UF || '').padStart(2, '0')
+      const stateCode = String(row.SG_UF || '').replace(/\D/g, '').padStart(2, '0')
       if (!ibgeCodeToUf[stateCode]) return
       const municipalityCode = String(row.ID_MN_RESI || '').replace(/\D/g, '').slice(0, 6).padStart(6, '0')
-      const dateValue = row.DT_SIN_PRI || row.DT_NOTIFIC
-      const parsedDate = dateValue ? new Date(dateValue) : null
-      if (parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.getUTCFullYear() !== year) return
-      const month = parsedDate && !Number.isNaN(parsedDate.getTime())
+      const parsedDate = parseSinanDate(row.DT_SIN_PRI || row.DT_NOTIFIC)
+      if (parsedDate && parsedDate.getUTCFullYear() !== year) return
+      const month = parsedDate
         ? parsedDate.getUTCFullYear() + '-' + String(parsedDate.getUTCMonth() + 1).padStart(2, '0')
         : null
-      const evolution = String(row.EVOLUCAO ?? '')
+      const evolution = String(row.EVOLUCAO ?? '').trim()
 
       if (!byState.has(stateCode)) byState.set(stateCode, emptyAggregate())
       addToAggregate(byState.get(stateCode), municipalityCode, month, evolution)
@@ -181,39 +193,51 @@ async function loadSinanAggregate(disease, year) {
       }
     }
 
-    const totalRows = Number(metadata.num_rows)
-    const batchSize = 25000
-    for (let rowStart = 0; rowStart < totalRows; rowStart += batchSize) {
-      const rowEnd = Math.min(totalRows, rowStart + batchSize)
-      const pendingChunks = new Map()
-      await parquetRead({
-        file: parquetBuffer,
-        columns,
-        rowStart,
-        rowEnd,
-        onChunk(chunk) {
-          const key = chunk.rowStart + ':' + chunk.rowEnd
-          let group = pendingChunks.get(key)
-          if (!group) { group = {}; pendingChunks.set(key, group) }
-          group[chunk.columnName] = chunk.columnData
-          if (columns.every(column => group[column])) {
-            const length = Math.min(chunk.rowEnd - chunk.rowStart, ...columns.map(column => group[column].length))
-            for (let index = 0; index < length; index++) {
-              const row = {}
-              for (const column of columns) row[column] = group[column][index]
-              processRow(row)
+    let sourceRecordCount = 0
+    if (source.format === 'parquet') {
+      const { parquetRead, parquetMetadata } = await import('hyparquet')
+      const parquetBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+      const metadata = parquetMetadata(parquetBuffer)
+      const columns = ['TP_NOT','SG_UF','ID_MN_RESI','CLASSI_FIN','EVOLUCAO','DT_SIN_PRI','DT_NOTIFIC','NDUPLIC_N']
+      sourceRecordCount = Number(metadata.num_rows)
+      const batchSize = 25000
+      for (let rowStart = 0; rowStart < sourceRecordCount; rowStart += batchSize) {
+        const rowEnd = Math.min(sourceRecordCount, rowStart + batchSize)
+        const pendingChunks = new Map()
+        await parquetRead({
+          file: parquetBuffer,
+          columns,
+          rowStart,
+          rowEnd,
+          onChunk(chunk) {
+            const key = chunk.rowStart + ':' + chunk.rowEnd
+            let group = pendingChunks.get(key)
+            if (!group) { group = {}; pendingChunks.set(key, group) }
+            group[chunk.columnName] = chunk.columnData
+            if (columns.every(column => group[column])) {
+              const length = Math.min(chunk.rowEnd - chunk.rowStart, ...columns.map(column => group[column].length))
+              for (let index = 0; index < length; index++) {
+                const row = {}
+                for (const column of columns) row[column] = group[column][index]
+                processRow(row)
+              }
+              pendingChunks.delete(key)
             }
-            pendingChunks.delete(key)
           }
-        }
-      })
+        })
+      }
+    } else {
+      const csvFile = new TextDecoder('windows-1252').decode(bytes)
+      sourceRecordCount = parseSinanCsv(csvFile, processRow)
     }
+
     return {
       disease,
       year,
-      source: url,
-      sourceUpdatedAt: '2026-11-28',
-      sourceRecordCount: Number(metadata.num_rows),
+      source: source.url,
+      sourceFormat: source.format,
+      sourceUpdatedAt: source.format === 'parquet' ? '2026-11-28' : '2026-10-01',
+      sourceRecordCount,
       discardedRecords: discarded,
       duplicateRecords: duplicate,
       byState,
@@ -257,7 +281,7 @@ async function inspectSinanParquet(disease, year = 2026) {
 app.get('/api/sources/sinan/inspect/:disease', async (req, res) => {
   const disease = String(req.params.disease || '').toLowerCase()
   const year = Number(req.query.year || 2026)
-  if (!sinanParquetUrl(disease, year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Agravo ou ano fora do período integrado (2025–2026).' })
+  if (!sinanParquetUrl(disease, year)) return res.status(400).json({ status: 'error', message: 'A inspeção técnica do Parquet está disponível apenas para 2025–2026.' })
   try {
     const data = await inspectSinanParquet(disease, year)
     res.json({ status: 'ok', disease, year, data })
@@ -1516,6 +1540,20 @@ app.get('/api/sources/vaccination/:year', async (req, res) => {
   } catch (error) { sourceError(res, error) }
 })
 
+app.get('/api/sources/sinan/catalog', (_req, res) => res.json({
+  status: 'ok',
+  source: 'Ministério da Saúde — Portal de Dados Abertos do SUS / SINAN',
+  period: { from: 2010, to: 2026 },
+  diseases: Object.entries(sinanParquetConfig).map(([key, config]) => ({
+    key,
+    firstYear: config.firstYear,
+    lastYear: 2026,
+    historicalFormat: 'CSV ZIP',
+    recentFormat: 'Parquet ZIP'
+  })),
+  note: 'Os anos anteriores ao início da série de cada agravo não são considerados como zero. Dados preliminares e revisões do Ministério da Saúde podem alterar os totais.'
+}))
+
 app.get('/api/indicators', async (req, res) => {
   const state = String(req.query.state || '').toUpperCase()
   const municipality = String(req.query.municipality || '').replace(/\D/g, '')
@@ -1523,7 +1561,7 @@ app.get('/api/indicators', async (req, res) => {
   const year = Number(req.query.year || 2026)
   if (!states.some(([code]) => code === state)) return res.status(400).json({ status: 'error', message: 'Informe uma UF brasileira válida.' })
   if (municipality && municipality.length !== 6 && municipality.length !== 7) return res.status(400).json({ status: 'error', message: 'O município deve ser enviado com o código IBGE de 6 ou 7 dígitos.' })
-  if (!Number.isInteger(year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2025–2026).' })
+  if (!Number.isInteger(year) || year < 2010 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2010–2026).' })
 
   const diseaseMap = {
     'Todas as doenças': ['dengue','chikungunya','zika'],
@@ -1531,14 +1569,19 @@ app.get('/api/indicators', async (req, res) => {
     'Chikungunya': ['chikungunya'],
     'Zika': ['zika']
   }
-  const selectedDiseases = diseaseMap[disease]
-  if (!selectedDiseases) return res.status(501).json({
+  const mappedDiseases = diseaseMap[disease]
+  if (!mappedDiseases) return res.status(501).json({
     status: 'mapping_pending',
     query: { state, municipality: municipality || null, disease, year },
     totals: null,
     series: [],
     message: 'Este agravo ainda não possui uma base SINAN integrada. No momento, a integração real contempla dengue, chikungunya e zika.'
   })
+  const selectedDiseases = mappedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
+  if (disease !== 'Todas as doenças' && selectedDiseases.length === 0) {
+    const firstYear = sinanParquetConfig[mappedDiseases[0]]?.firstYear
+    return res.status(400).json({ status: 'error', message: disease + ' possui dados integrados a partir de ' + firstYear + '.' })
+  }
 
   try {
     const stateCode = ibgeStateCodes[state]
@@ -1550,7 +1593,7 @@ app.get('/api/indicators', async (req, res) => {
       const bucket = municipalityCode
         ? dataset.byMunicipality.get(municipalityCode)
         : dataset.byState.get(stateCode)
-      sources.push({ disease: selectedDisease, url: dataset.source, updatedAt: dataset.sourceUpdatedAt })
+      sources.push({ disease: selectedDisease, url: dataset.source, format: dataset.sourceFormat, updatedAt: dataset.sourceUpdatedAt })
       if (!bucket) continue
       combined.cases += bucket.cases
       combined.deaths += bucket.deaths
@@ -1566,8 +1609,8 @@ app.get('/api/indicators', async (req, res) => {
     const series = [...combined.months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, values]) => ({ period, ...values }))
     res.json({
       status: 'ok',
-      source: 'Ministério da Saúde — SINAN, arquivos Parquet oficiais no armazenamento S3 do Portal de Dados Abertos do SUS',
-      sourceUpdatedAt: '2026-11-28',
+      source: 'Ministério da Saúde — SINAN, arquivos anuais CSV e Parquet do Portal de Dados Abertos do SUS',
+      sourceUpdatedAt: sources.map(item => item.updatedAt).sort().at(-1) || null,
       query: { state, municipality: municipality || null, disease, year },
       totals: {
         cases: combined.cases,
@@ -1581,6 +1624,7 @@ app.get('/api/indicators', async (req, res) => {
         cases: 'Casos prováveis: notificações suspeitas não descartadas, conforme a nota metodológica de cada conjunto SINAN.',
         territory: 'Município e UF de residência (SG_UF e ID_MN_RESI), não local de notificação.',
         deaths: 'Óbitos pelo agravo (EVOLUCAO=2); óbitos em investigação (EVOLUCAO=4) são apresentados separadamente.',
+        diseasesIncluded: selectedDiseases,
         sources
       },
       message: municipalityCode ? 'Indicadores do município selecionado.' : 'Indicadores agregados para os municípios do estado selecionado.'
@@ -1612,18 +1656,23 @@ app.get('/api/compare', async (req, res) => {
     return res.status(400).json({ status: 'error', message: 'Selecione dois códigos IBGE de município válidos.' })
   }
   if (a === b) return res.status(400).json({ status: 'error', message: 'Selecione dois territórios diferentes para comparar.' })
-  if (!Number.isInteger(year) || year < 2025 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2025–2026).' })
+  if (!Number.isInteger(year) || year < 2010 || year > 2026) return res.status(400).json({ status: 'error', message: 'Ano fora do período integrado (2010–2026).' })
+  const availableDiseases = selectedDiseases.filter(key => year >= sinanParquetConfig[key].firstYear)
+  if (disease !== 'Todas as doenças' && availableDiseases.length === 0) {
+    const firstYear = sinanParquetConfig[selectedDiseases[0]]?.firstYear
+    return res.status(400).json({ status: 'error', message: disease + ' possui dados integrados a partir de ' + firstYear + '.' })
+  }
 
   try {
     const comparisons = []
     for (const territory of [a,b]) {
       const total = { cases: 0, deaths: 0, deathsUnderInvestigation: 0, municipalities: new Set() }
       const sources = []
-      for (const selectedDisease of selectedDiseases) {
+      for (const selectedDisease of availableDiseases) {
         const dataset = await loadSinanAggregate(selectedDisease, year)
         const key = type === 'state' ? ibgeStateCodes[territory.toUpperCase()] : territory.slice(0,6)
         const bucket = type === 'state' ? dataset.byState.get(key) : dataset.byMunicipality.get(key)
-        sources.push({ disease: selectedDisease, url: dataset.source })
+        sources.push({ disease: selectedDisease, url: dataset.source, format: dataset.sourceFormat, updatedAt: dataset.sourceUpdatedAt })
         if (!bucket) continue
         total.cases += bucket.cases
         total.deaths += bucket.deaths
@@ -1642,7 +1691,7 @@ app.get('/api/compare', async (req, res) => {
         sources
       })
     }
-    res.json({ status: 'ok', type, disease, year, data: comparisons })
+    res.json({ status: 'ok', type, disease, year, diseasesIncluded: availableDiseases, data: comparisons })
   } catch (error) {
     res.status(502).json({ status: 'source_unavailable', message: 'Não foi possível carregar as bases SINAN para a comparação.', detail: error.message })
   }

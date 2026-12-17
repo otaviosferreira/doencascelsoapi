@@ -185,3 +185,33 @@ test('publica a referência oficial de cobertura vacinal por residência sem inv
   assert.match(body.officialDashboard, /COBERTURA_RESIDENCIA/)
   assert.ok(body.methodology.denominator.includes('SINASC'))
 })
+
+
+test('catálogo SINAN informa cobertura histórica por agravo', async () => {
+  const response = await fetch(baseUrl + '/api/sources/sinan/catalog')
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.deepEqual(body.period, { from: 2010, to: 2026 })
+  assert.equal(body.diseases.find(item => item.key === 'dengue').firstYear, 2010)
+  assert.equal(body.diseases.find(item => item.key === 'chikungunya').firstYear, 2014)
+  assert.equal(body.diseases.find(item => item.key === 'zika').firstYear, 2015)
+})
+
+test('rejeita ano epidemiológico fora de 2010–2026', async () => {
+  const oldYear = await fetch(baseUrl + '/api/indicators?state=BA&year=2009')
+  const futureYear = await fetch(baseUrl + '/api/indicators?state=BA&year=2027')
+  assert.equal(oldYear.status, 400)
+  assert.equal(futureYear.status, 400)
+})
+
+test('não trata anos anteriores ao início de chikungunya como zero', async () => {
+  const response = await fetch(baseUrl + '/api/indicators?state=BA&disease=Chikungunya&year=2010')
+  const body = await response.json()
+  assert.equal(response.status, 400)
+  assert.match(body.message, /2014/)
+
+  const comparison = await fetch(baseUrl + '/api/compare?type=state&a=BA&b=SP&disease=Chikungunya&year=2010')
+  const comparisonBody = await comparison.json()
+  assert.equal(comparison.status, 400)
+  assert.match(comparisonBody.message, /2014/)
+})
